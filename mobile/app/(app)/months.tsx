@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -10,17 +10,22 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CategoryPicker } from '@/components/CategoryPicker';
+import { LoadError } from '@/components/LoadError';
 import { SheetModal } from '@/components/SheetModal';
 import { TabScreenTransition } from '@/components/TabScreenTransition';
 import { createThemedStyles, useTheme } from '@/src/theme/ThemeContext';
 import { FontFamily } from '@/constants/Typography';
 import { FEATURE_PAYMENTS } from '@/src/config/features';
 import { useSelectedMonth } from '@/src/context/SelectedMonthContext';
+import { useCachedQuery } from '@/src/hooks/useCachedQuery';
+import { formatAmountInput, parseAmountInput } from '@/src/lib/amount';
 import { api } from '@/src/lib/api';
+import { fetchCategories } from '@/src/lib/categories';
 import { ensureCategoryExists } from '@/src/lib/ensureCategory';
+import { cacheKeys } from '@/src/lib/localCache';
 import { YEARS } from '@/src/lib/yearMonth';
 import { confirmDestructive, toastMessage } from '@/src/utils/alerts';
-import type { Category, InstallmentMonthView, MonthEntry } from '@/src/types';
+import type { MonthEntry } from '@/src/types';
 
 const MONTHS = [
   { id: 1, name: 'Janeiro' },
@@ -49,11 +54,24 @@ export default function MonthsScreen() {
   const insets = useSafeAreaInsets();
   const { selected, setSelected, ready } = useSelectedMonth();
   const { year: selectedYear, month: selectedMonth } = selected;
-  const [loading, setLoading] = useState(true);
-  const [entries, setEntries] = useState<MonthEntry[]>([]);
-  const [installments, setInstallments] = useState<InstallmentMonthView[]>([]);
-  const [incomeCategories, setIncomeCategories] = useState<Category[]>([]);
-  const [expenseCategories, setExpenseCategories] = useState<Category[]>([]);
+  const fetchMonth = useCallback(async () => {
+    const [entries, installments] = await Promise.all([
+      api.months.getEntries(selectedYear, selectedMonth),
+      FEATURE_PAYMENTS ? api.installments.getByMonth(selectedYear, selectedMonth) : Promise.resolve([]),
+    ]);
+    return { entries, installments };
+  }, [selectedYear, selectedMonth]);
+  const monthQuery = useCachedQuery(
+    ready ? cacheKeys.month(selectedYear, selectedMonth) : null,
+    fetchMonth
+  );
+  const categoriesQuery = useCachedQuery(cacheKeys.categories, fetchCategories);
+  /* Nunca mostra lançamentos de um mês sob o nome de outro. */
+  const monthData = monthQuery.isPrevious ? null : monthQuery.data;
+  const entries = monthData?.entries ?? [];
+  const installments = monthData?.installments ?? [];
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   const [showEntryModal, setShowEntryModal] = useState(false);
   const [editingEntry, setEditingEntry] = useState<MonthEntry | null>(null);
   const [form, setForm] = useState({
@@ -66,38 +84,11 @@ export default function MonthsScreen() {
     note: '',
   });
 
-  const loadMonthData = useCallback(async () => {
-    if (!ready) return;
-    setLoading(true);
-    try {
-      const [entriesData, installmentsData, incomeCats, expenseCats] = await Promise.all([
-        api.months.getEntries(selectedYear, selectedMonth),
-        FEATURE_PAYMENTS
-          ? api.installments.getByMonth(selectedYear, selectedMonth)
-          : Promise.resolve([]),
-        api.categories.getAll('income'),
-        api.categories.getAll('expense'),
-      ]);
-      setEntries(entriesData ?? []);
-      setInstallments(installmentsData ?? []);
-      setIncomeCategories(incomeCats ?? []);
-      setExpenseCategories(expenseCats ?? []);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedYear, selectedMonth, ready]);
-
-  useEffect(() => {
-    loadMonthData();
-  }, [loadMonthData]);
-
   async function handleSyncUpsert() {
     try {
       const result = await api.months.syncFixed(selectedYear, selectedMonth, 'upsert');
       toastMessage('Sync concluído', `${result.created} criado(s), ${result.updated} atualizado(s).`);
-      loadMonthData();
+      void monthQuery.reload();
     } catch (e) {
       toastMessage('Erro', e instanceof Error ? e.message : 'Falha ao sincronizar');
     }
@@ -122,7 +113,7 @@ export default function MonthsScreen() {
     setForm({
       type: entry.type,
       description: entry.description,
-      amount: entry.amount.toString(),
+      amount: formatAmountInput(entry.amount),
       date: entry.date,
       category: entry.category,
       paymentMethod: entry.paymentMethod || '',
@@ -132,12 +123,15 @@ export default function MonthsScreen() {
   }
 
   async function saveEntry() {
+    if (savingRef.current) return;
+    const amount = parseAmountInput(form.amount);
+    if (Number.isNaN(amount) || amount <= 0) {
+      toastMessage('Informe um valor válido maior que zero');
+      return;
+    }
+    savingRef.current = true;
+    setSaving(true);
     try {
-      const amount = parseFloat(form.amount);
-      if (Number.isNaN(amount)) {
-        toastMessage('Valor inválido');
-        return;
-      }
 
       const category = await ensureCategoryExists(
         api,
@@ -166,10 +160,14 @@ export default function MonthsScreen() {
         });
       }
       setShowEntryModal(false);
-      loadMonthData();
+      void monthQuery.reload();
+      void categoriesQuery.reload();
       toastMessage(editingEntry ? 'Atualizado' : 'Criado');
     } catch (e) {
       toastMessage('Erro', e instanceof Error ? e.message : 'Falha ao salvar');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
@@ -178,7 +176,7 @@ export default function MonthsScreen() {
     if (!ok) return;
     try {
       await api.months.deleteEntry(id);
-      loadMonthData();
+      void monthQuery.reload();
       toastMessage('Excluído');
     } catch (e) {
       toastMessage('Erro', e instanceof Error ? e.message : 'Falha ao excluir');
@@ -191,7 +189,7 @@ export default function MonthsScreen() {
   const totalExpense = expenses.reduce((s, e) => s + e.amount, 0);
   const balance = totalIncome - totalExpense;
   const totalInstallments = installments.reduce((s, i) => s + i.installmentAmount, 0);
-  const formCategories = form.type === 'income' ? incomeCategories : expenseCategories;
+  const formCategories = categoriesQuery.data?.[form.type] ?? [];
 
   return (
     <TabScreenTransition>
@@ -242,8 +240,17 @@ export default function MonthsScreen() {
       </View>
 
       <View style={styles.contentArea}>
-        {loading ? (
-          <ActivityIndicator style={styles.loadingSpinner} color={theme.accentPrimary} />
+        {monthQuery.error ? (
+          <LoadError
+            message={monthQuery.error}
+            showingSaved={monthData !== null}
+            onRetry={() => void monthQuery.reload()}
+          />
+        ) : null}
+        {!monthData ? (
+          monthQuery.error ? null : (
+            <ActivityIndicator style={styles.loadingSpinner} color={theme.accentPrimary} />
+          )
         ) : (
           <ScrollView style={styles.contentScroll} contentContainerStyle={styles.scroll}>
           <View style={styles.sectionRow}>
@@ -328,8 +335,8 @@ export default function MonthsScreen() {
             <Pressable style={styles.btnGhost} onPress={() => setShowEntryModal(false)}>
               <Text style={styles.btnGhostText}>Cancelar</Text>
             </Pressable>
-            <Pressable style={styles.btnPrimary} onPress={saveEntry}>
-              <Text style={styles.btnPrimaryText}>Salvar</Text>
+            <Pressable style={[styles.btnPrimary, saving && { opacity: 0.6 }]} onPress={saveEntry} disabled={saving}>
+              <Text style={styles.btnPrimaryText}>{saving ? 'Salvando…' : 'Salvar'}</Text>
             </Pressable>
           </>
         }>

@@ -13,6 +13,7 @@ import { SheetModal } from '@/components/SheetModal';
 import { TabScreenTransition } from '@/components/TabScreenTransition';
 import { createThemedStyles, useTheme } from '@/src/theme/ThemeContext';
 import { FontFamily } from '@/constants/Typography';
+import { formatAmountInput, parseAmountInput } from '@/src/lib/amount';
 import { api } from '@/src/lib/api';
 import { confirmDestructive, toastMessage } from '@/src/utils/alerts';
 import type { Card, Installment } from '@/src/types';
@@ -94,7 +95,7 @@ export default function CardsScreen() {
         color: cardForm.color,
         closingDay: parseInt(cardForm.closingDay, 10),
         dueDay: parseInt(cardForm.dueDay, 10),
-        limit: parseFloat(cardForm.limit),
+        limit: parseAmountInput(cardForm.limit),
       };
       if (editingCard) await api.cards.update(editingCard.id, data);
       else await api.cards.create(data);
@@ -120,7 +121,7 @@ export default function CardsScreen() {
     try {
       const data = {
         description: instForm.description,
-        totalAmount: parseFloat(instForm.totalAmount),
+        totalAmount: parseAmountInput(instForm.totalAmount),
         totalInstallments: parseInt(instForm.totalInstallments, 10),
         firstPaymentDate: instForm.firstPaymentDate,
         cardId: parseInt(instForm.cardId, 10),
@@ -212,7 +213,7 @@ export default function CardsScreen() {
                         color: card.color,
                         closingDay: String(card.closingDay),
                         dueDay: String(card.dueDay),
-                        limit: String(card.limit),
+                        limit: formatAmountInput(card.limit),
                       });
                       setCardModal(true);
                     }}>
@@ -272,7 +273,7 @@ export default function CardsScreen() {
                       setEditingInst(inst);
                       setInstForm({
                         description: inst.description,
-                        totalAmount: String(inst.totalAmount),
+                        totalAmount: formatAmountInput(inst.totalAmount),
                         totalInstallments: String(inst.totalInstallments),
                         firstPaymentDate: inst.firstPaymentDate,
                         cardId: String(inst.cardId),

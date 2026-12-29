@@ -13,6 +13,7 @@ import { SheetModal } from '@/components/SheetModal';
 import { TabScreenTransition } from '@/components/TabScreenTransition';
 import { createThemedStyles, useTheme } from '@/src/theme/ThemeContext';
 import { FontFamily } from '@/constants/Typography';
+import { formatAmountInput, parseAmountInput } from '@/src/lib/amount';
 import { api } from '@/src/lib/api';
 import { confirmDestructive, toastMessage } from '@/src/utils/alerts';
 import type { Saving } from '@/src/types';
@@ -75,7 +76,7 @@ export default function SavingsScreen() {
         name: form.name,
         institution: form.institution,
         type: form.type,
-        amount: parseFloat(form.amount),
+        amount: parseAmountInput(form.amount),
       });
       setShowCreate(false);
       setForm({ name: '', institution: '', type: 'poupanca', amount: '' });
@@ -88,7 +89,7 @@ export default function SavingsScreen() {
   async function handleUpdateAmount() {
     if (!selected) return;
     try {
-      await api.savings.updateAmount(selected.id, parseFloat(updateAmount));
+      await api.savings.updateAmount(selected.id, parseAmountInput(updateAmount));
       setShowUpdate(false);
       load();
     } catch (e) {
@@ -141,7 +142,7 @@ export default function SavingsScreen() {
                     <Text style={[styles.typeLabel, { color: ti.color }]}>{ti.label}</Text>
                   </View>
                   <View style={{ flexDirection: 'row', gap: 12 }}>
-                    <Pressable onPress={() => { setSelected(s); setUpdateAmount(String(s.amount)); setShowUpdate(true); }}>
+                    <Pressable onPress={() => { setSelected(s); setUpdateAmount(formatAmountInput(s.amount)); setShowUpdate(true); }}>
                       <Text style={styles.link}>Valor</Text>
                     </Pressable>
                     <Pressable onPress={() => handleDelete(s.id)}>

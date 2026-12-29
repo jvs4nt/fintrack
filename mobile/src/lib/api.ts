@@ -22,6 +22,8 @@ import { getSessionSafe, recoverStaleAuthSession } from '@/src/lib/authSession';
 
 const DEFAULT_API_BASE = 'http://localhost:3333/api';
 const DEV_API_PORT = 3333;
+/** Só em leituras: abortar uma gravação não diz se ela chegou ao servidor. */
+const READ_TIMEOUT_MS = 20_000;
 
 function hostFromHostUri(hostUri: string | undefined): string | null {
   if (!hostUri) return null;
@@ -160,10 +162,17 @@ async function fetchApi<T>(endpoint: string, options: RequestInit = {}): Promise
     headers,
   };
 
+  const isRead = !options.method || options.method === 'GET';
+  const controller = new AbortController();
+  const timer = isRead ? setTimeout(() => controller.abort(), READ_TIMEOUT_MS) : undefined;
+
   let response: Response;
   try {
-    response = await fetch(url, config);
+    response = await fetch(url, { ...config, signal: controller.signal });
   } catch (e) {
+    if (controller.signal.aborted) {
+      throw new Error('O servidor demorou para responder.');
+    }
     const hint = __DEV__
       ? Platform.OS === 'android' && !Device.isDevice
         ? ' No emulador, inicie o backend no Mac (porta 3333).'
@@ -175,6 +184,8 @@ async function fetchApi<T>(endpoint: string, options: RequestInit = {}): Promise
         ? `Não foi possível conectar ao servidor.${hint}`
         : msg
     );
+  } finally {
+    clearTimeout(timer);
   }
 
   if (response.status === 401) {

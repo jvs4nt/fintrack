@@ -37,7 +37,7 @@ function supabaseAuthStorageKey(): string {
 }
 
 /** Sessão em disco sem tentar refresh (útil offline ou quando a rede falha). */
-async function readPersistedSession(): Promise<Session | null> {
+export async function readPersistedSession(): Promise<Session | null> {
   const raw = await AsyncStorage.getItem(supabaseAuthStorageKey());
   if (!raw) return null;
   try {

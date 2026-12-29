@@ -2,6 +2,8 @@
 
 Configuração no **Dashboard Supabase** do projeto FinTrack. O código envia `emailRedirectTo` no signup e magic link; os **templates** e a **Site URL** são só no painel.
 
+> **Divergência com o código (2026-12-29):** `getAuthRedirectUrl()` e `VITE_APP_URL`, citados abaixo, não existem no código. O web envia `emailRedirectTo: window.location.origin` só no magic link; o `signUp` não envia redirect (nem no web nem no mobile), então o link de confirmação usa a **Site URL** do painel.
+
 ## 1. URL Configuration
 
 **Authentication → URL Configuration**
@@ -48,7 +50,7 @@ Após colar o HTML, use **Preview** no painel e envie um e-mail de teste.
 ## 3. Código (já no repo)
 
 - Web: `frontend/src/pages/Login.tsx` — `signUp` e `signInWithOtp` com `emailRedirectTo: getAuthRedirectUrl()`.
-- Mobile: `mobile/src/context/AuthContext.tsx` — idem com deep link `Linking.createURL('/')`.
+- Mobile: `mobile/src/context/AuthContext.tsx` — só o magic link envia `emailRedirectTo` (`Linking.createURL('/')`); o `signUp` não envia, e o app ainda não trata o retorno do link (ver [KNOWN-ISSUES](../mobile/KNOWN-ISSUES.md)).
 - `detectSessionInUrl: true` em `frontend/src/lib/supabase.ts` para processar o retorno do link no browser.
 
 ## 4. Checklist rápido

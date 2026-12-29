@@ -17,20 +17,6 @@ router.get('/summary/:year/:month', async (req: Request, res: Response) => {
       await syncFixedForMonth(userId, yearInt, monthInt, { mode: 'create-only' });
     }
 
-    const entries = await prisma.monthEntry.findMany({
-      where: { userId, year: yearInt, month: monthInt },
-    });
-
-    const totalIncome = entries
-      .filter((e) => e.type === 'income')
-      .reduce((sum, e) => sum + e.amount, 0);
-
-    const totalExpense = entries
-      .filter((e) => e.type === 'expense')
-      .reduce((sum, e) => sum + e.amount, 0);
-
-    const balance = totalIncome - totalExpense;
-
     const monthTargets: Array<{
       targetYear: number;
       targetMonthNum: number;
@@ -45,18 +31,34 @@ router.get('/summary/:year/:month', async (req: Request, res: Response) => {
       });
     }
 
-    const [allInstallments, cards, ...sixMonthEntries] = await Promise.all([
+    const [rangeEntries, allInstallments, cards] = await Promise.all([
+      prisma.monthEntry.findMany({
+        where: {
+          userId,
+          OR: monthTargets.map((t) => ({ year: t.targetYear, month: t.targetMonthNum })),
+        },
+        orderBy: { id: 'asc' },
+      }),
       prisma.installment.findMany({
         include: { card: true },
         where: { status: 'active', card: { userId } },
       }),
       prisma.card.findMany({ where: { userId } }),
-      ...monthTargets.map((t) =>
-        prisma.monthEntry.findMany({
-          where: { userId, year: t.targetYear, month: t.targetMonthNum },
-        })
-      ),
     ]);
+
+    const entriesOf = (y: number, m: number) =>
+      rangeEntries.filter((e) => e.year === y && e.month === m);
+    const entries = entriesOf(yearInt, monthInt);
+
+    const totalIncome = entries
+      .filter((e) => e.type === 'income')
+      .reduce((sum, e) => sum + e.amount, 0);
+
+    const totalExpense = entries
+      .filter((e) => e.type === 'expense')
+      .reduce((sum, e) => sum + e.amount, 0);
+
+    const balance = totalIncome - totalExpense;
 
     const monthInstallments = allInstallments
       .filter((inst) => {
@@ -114,8 +116,8 @@ router.get('/summary/:year/:month', async (req: Request, res: Response) => {
       .sort((a, b) => b.amount - a.amount)
       .slice(0, 5);
 
-    const sixMonthsData = monthTargets.map((t, index) => {
-      const monthEntries = sixMonthEntries[index];
+    const sixMonthsData = monthTargets.map((t) => {
+      const monthEntries = entriesOf(t.targetYear, t.targetMonthNum);
       const monthIncome = monthEntries
         .filter((e) => e.type === 'income')
         .reduce((sum, e) => sum + e.amount, 0);

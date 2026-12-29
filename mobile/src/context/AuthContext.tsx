@@ -1,7 +1,8 @@
 import type { Session } from '@supabase/supabase-js';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import * as Linking from 'expo-linking';
-import { getSessionSafe } from '@/src/lib/authSession';
+import { readPersistedSession } from '@/src/lib/authSession';
+import { bindCache, clearCache, hydrateCache } from '@/src/lib/localCache';
 import { supabase } from '@/src/lib/supabase';
 
 type AuthContextValue = {
@@ -21,23 +22,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
-    getSessionSafe()
-      .then((next) => {
-        if (!mounted) return;
-        setSession(next);
+    let signedOut = false;
+    /* Abre pela sessão em disco, sem esperar a renovação do token pela rede: `fetchApi` renova antes
+       da primeira chamada e, se o refresh token for inválido, o evento SIGNED_OUT leva ao login. */
+    readPersistedSession()
+      .then(async (persisted) => {
+        if (!persisted?.user) return;
+        await hydrateCache(persisted.user.id);
+        if (mounted && !signedOut) setSession((current) => current ?? persisted);
       })
-      .catch(() => {
-        if (!mounted) return;
-        setSession(null);
-      })
+      .catch(() => {})
       .finally(() => {
         if (!mounted) return;
         setLoading(false);
       });
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, next) => {
-      setSession(next);
+    } = supabase.auth.onAuthStateChange((event, next) => {
+      if (next) {
+        bindCache(next.user.id);
+        setSession(next);
+      } else if (event === 'SIGNED_OUT') {
+        signedOut = true;
+        void clearCache();
+        setSession(null);
+      }
+      /* INITIAL_SESSION nulo também ocorre sem rede com token vencido: não é logout. */
     });
     return () => {
       mounted = false;
@@ -66,6 +76,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     await supabase.auth.signOut({ scope: 'local' });
+    await clearCache();
     setSession(null);
   }, []);
 

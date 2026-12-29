@@ -18,6 +18,8 @@ Arquivo [`mobile/.env.example`](../mobile/.env.example). Copiar para `mobile/.en
 - `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — mesmo projeto que o frontend Vite (`VITE_*`). Sem essas variáveis o app ainda sobe (placeholders internos), mas o login real exige `.env` preenchido; a tela de login mostra aviso quando faltam.
 - **Sessão Supabase:** persistida em AsyncStorage (`mobile/src/lib/supabase.ts`). Se o refresh token estiver inválido (logout em outro cliente, revogação no dashboard, troca de projeto), `getSessionSafe` em `mobile/src/lib/authSession.ts` limpa o storage local (`signOut` com `scope: 'local'`) e o app redireciona para login sem erro no console.
 
+- **Cache local:** Dashboard, Meses, Fixos, categorias e payday são salvos no AsyncStorage e exibidos ao abrir, enquanto a API atualiza em segundo plano — ver `mobile/AGENTS.md`.
+
 ## Paridade de produto (módulos)
 
 Espelha [frontend/PAGES.md](frontend/PAGES.md):

@@ -8,7 +8,7 @@ Organizador financeiro pessoal (pt-BR): ganhos/gastos fixos, lançamentos mensai
 
 | Camada | Tecnologias |
 |--------|-------------|
-| Backend | Node.js, Express 4, Prisma 6, **PostgreSQL (Supabase)**, TypeScript, tsx |
+| Backend | Node.js, Express 4, Prisma 6, **PostgreSQL (Neon)**, TypeScript, tsx |
 | Frontend | React 18, Vite 6, TypeScript, CSS puro (sem UI lib) |
 | Auth | **Supabase Auth** — JWT Bearer na API |
 

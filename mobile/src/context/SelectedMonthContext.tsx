@@ -1,5 +1,6 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api } from '@/src/lib/api';
+import { cacheKeys, getCached, setCached } from '@/src/lib/localCache';
 import { YearMonth, clampToNavigable, computePlanningMonth } from '@/src/lib/yearMonth';
 
 interface SelectedMonthValue {
@@ -8,7 +9,7 @@ interface SelectedMonthValue {
   setSelected: (next: YearMonth) => void;
   /** Mês de planejamento (payday); `null` até carregar as configurações. */
   planning: YearMonth | null;
-  /** `true` depois de tentar carregar o payday — evita buscar dados do mês errado. */
+  /** `true` com o payday salvo no aparelho ou depois de tentar carregá-lo — evita buscar o mês errado. */
   ready: boolean;
   /** Recalcula o mês de planejamento após alterar o payday e navega até ele. */
   applyPayday: (payday: number) => void;
@@ -17,14 +18,20 @@ interface SelectedMonthValue {
 const SelectedMonthContext = createContext<SelectedMonthValue | null>(null);
 
 export function SelectedMonthProvider({ children }: { children: ReactNode }) {
+  const [savedPlanning] = useState<YearMonth | null>(() => {
+    const payday = getCached<number>(cacheKeys.payday);
+    return payday === null ? null : clampToNavigable(computePlanningMonth(payday));
+  });
   const [selected, setSelectedState] = useState<YearMonth>(() => {
+    if (savedPlanning) return savedPlanning;
     const today = new Date();
     return clampToNavigable({ year: today.getFullYear(), month: today.getMonth() + 1 });
   });
-  const [planning, setPlanning] = useState<YearMonth | null>(null);
-  const [ready, setReady] = useState(false);
+  const [planning, setPlanning] = useState<YearMonth | null>(savedPlanning);
+  const [ready, setReady] = useState(savedPlanning !== null);
 
   const applyPayday = useCallback((payday: number) => {
+    setCached(cacheKeys.payday, payday);
     const next = clampToNavigable(computePlanningMonth(payday));
     setPlanning(next);
     setSelectedState(next);
@@ -39,7 +46,10 @@ export function SelectedMonthProvider({ children }: { children: ReactNode }) {
     api.settings
       .get()
       .then((settings) => {
-        if (active) applyPayday(settings.payday);
+        /* Payday igual ao salvo: não mexe no mês, o usuário pode já ter navegado. */
+        if (active && settings.payday !== getCached<number>(cacheKeys.payday)) {
+          applyPayday(settings.payday);
+        }
       })
       .catch(() => {
         /* mantém o mês corrente */

@@ -1,6 +1,6 @@
 # Modelo de Dados (Prisma)
 
-Arquivo: `backend/prisma/schema.prisma` — **PostgreSQL** (Supabase).  
+Arquivo: `backend/prisma/schema.prisma` — **PostgreSQL** (Neon).  
 `DATABASE_URL` (pooler) + `DIRECT_URL` (migrations).
 
 Todas as entidades de negócio têm **`userId`** (UUID Supabase Auth), exceto `SavingHistory` e `Installment` (escopo via relação).
