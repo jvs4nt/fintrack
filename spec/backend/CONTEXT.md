@@ -13,7 +13,7 @@ backend/
 ├── lib/supabase.ts
 ├── types/auth.ts
 ├── prisma/
-│   ├── schema.prisma      # PostgreSQL (Supabase)
+│   ├── schema.prisma      # PostgreSQL (Neon)
 │   ├── client.ts
 │   ├── seed.js            # requer SEED_USER_ID
 │   └── migrations/
@@ -41,8 +41,10 @@ Ver também `backend/.env.example`.
 ## Auth
 
 - `middleware/auth.ts` — `Authorization: Bearer <token>`
-- Com **`SUPABASE_JWT_SECRET`** (JWT Secret do projeto no Dashboard Supabase): validação **local** do JWT (HS256, `sub` = `userId`) — evita uma chamada HTTP à Auth do Supabase **por request** (importante quando o cliente faz várias chamadas em paralelo, ex. tela Meses).
-- Sem esse env: fallback `supabase.auth.getUser(token)` (mais lento sob carga paralela).
+- Tokens ES256/RS256 (caso deste projeto) são validados **localmente** com as chaves públicas do JWKS, carregadas ao subir e guardadas por 24 h; não há chamada ao Supabase por request
+- `SUPABASE_JWT_SECRET` só vale para tokens HS256 (legado) e não é necessário
+- Se a validação local não puder decidir (JWKS fora do ar, algoritmo sem chave), o fallback é `supabase.auth.getUser(token)`
+- Consequência: um logout remoto só passa a valer na API quando o token expira (até 1 h)
 - Rotas usam `getUserId(req)` de `types/auth.ts`
 
 ## Padrão de rota

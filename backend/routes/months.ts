@@ -103,7 +103,11 @@ router.put('/entry/:id', async (req: Request, res: Response) => {
   try {
     const userId = getUserId(req);
     const { id } = req.params;
-    const data = req.body;
+    const { type, description, amount, date, category, paymentMethod, note, year, month } = req.body;
+    const amountValue = amount === undefined ? undefined : parseFloat(amount);
+    if (amountValue !== undefined && !Number.isFinite(amountValue)) {
+      return res.status(400).json({ error: 'Valor inválido' });
+    }
 
     const existing = await prisma.monthEntry.findFirst({
       where: { id: routeParamInt(id), userId },
@@ -115,10 +119,15 @@ router.put('/entry/:id', async (req: Request, res: Response) => {
     const entry = await prisma.monthEntry.update({
       where: { id: existing.id },
       data: {
-        ...data,
-        year: data.year ? parseInt(data.year) : undefined,
-        month: data.month ? parseInt(data.month) : undefined,
-        amount: data.amount ? parseFloat(data.amount) : undefined,
+        type,
+        description,
+        date,
+        category,
+        paymentMethod,
+        note,
+        year: year ? parseInt(year) : undefined,
+        month: month ? parseInt(month) : undefined,
+        amount: amountValue,
       },
     });
 

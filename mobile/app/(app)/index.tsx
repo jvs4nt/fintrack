@@ -1,7 +1,8 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { AnimatedNumber } from '@/components/AnimatedNumber';
+import { LoadError } from '@/components/LoadError';
 import { MonthNavigator } from '@/components/MonthNavigator';
 import { PageShell } from '@/components/PageShell';
 import { SixMonthLines } from '@/components/SixMonthLines';
@@ -10,8 +11,10 @@ import { createThemedStyles, useTheme } from '@/src/theme/ThemeContext';
 import { FontFamily } from '@/constants/Typography';
 import { FEATURE_PAYMENTS } from '@/src/config/features';
 import { useSelectedMonth } from '@/src/context/SelectedMonthContext';
+import { useCachedQuery } from '@/src/hooks/useCachedQuery';
 import { api } from '@/src/lib/api';
-import type { DashboardSummary, MonthEntry } from '@/src/types';
+import { cacheKeys } from '@/src/lib/localCache';
+import type { MonthEntry } from '@/src/types';
 
 const currencyFormatter = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -23,35 +26,17 @@ export default function DashboardScreen() {
   const theme = useTheme();
   const styles = useStyles();
   const { selected, setSelected, planning, ready } = useSelectedMonth();
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [focusCount, setFocusCount] = useState(0);
-  const requestId = useRef(0);
   const { year, month } = selected;
 
-  const load = useCallback(async () => {
-    if (!ready) return;
-    const id = ++requestId.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await api.dashboard.getSummary(year, month);
-      if (id === requestId.current) setSummary(data);
-    } catch (e) {
-      if (id !== requestId.current) return;
-      setError(e instanceof Error ? e.message : 'Erro ao carregar');
-      setSummary(null);
-    } finally {
-      if (id === requestId.current) setLoading(false);
-    }
-  }, [ready, year, month]);
-
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-    }, [load])
-  );
+  const fetchSummary = useCallback(() => api.dashboard.getSummary(year, month), [year, month]);
+  const {
+    data: summary,
+    isPrevious,
+    loading,
+    error,
+    reload: load,
+  } = useCachedQuery(ready ? cacheKeys.dashboard(year, month) : null, fetchSummary);
 
   useFocusEffect(
     useCallback(() => {
@@ -61,14 +46,12 @@ export default function DashboardScreen() {
 
   const navigator = <MonthNavigator value={selected} onChange={setSelected} home={planning} />;
 
-  if (error && !summary) {
+  /* Com erro, dados de outro mês não podem ficar sob o mês selecionado. */
+  if (error && (!summary || isPrevious)) {
     return (
       <PageShell title="Dashboard">
         {navigator}
-        <Text style={styles.err}>Erro: {error}</Text>
-        <Pressable style={styles.retry} onPress={load}>
-          <Text style={styles.retryText}>Tentar novamente</Text>
-        </Pressable>
+        <LoadError message={error} onRetry={() => void load()} />
       </PageShell>
     );
   }
@@ -106,9 +89,10 @@ export default function DashboardScreen() {
         </Pressable>
       }>
       {navigator}
+      {error ? <LoadError message={error} showingSaved onRetry={() => void load()} /> : null}
       <View
-        style={loading && styles.refreshing}
-        pointerEvents={loading ? 'none' : 'auto'}
+        style={isPrevious && styles.refreshing}
+        pointerEvents={isPrevious ? 'none' : 'auto'}
         accessibilityState={{ busy: loading }}>
         <View
           style={[
@@ -262,21 +246,6 @@ const useStyles = createThemedStyles((theme) =>
       alignItems: 'center',
     },
     refreshing: { opacity: 0.55 },
-    err: {
-      fontFamily: FontFamily.ui,
-      color: theme.accentDanger,
-      marginBottom: theme.spacingMd,
-    },
-    retry: {
-      alignSelf: 'flex-start',
-      marginTop: theme.spacingMd,
-      paddingVertical: theme.spacingSm,
-      paddingHorizontal: theme.spacingMd,
-      borderRadius: theme.radiusMd,
-      borderWidth: 1,
-      borderColor: theme.accentPrimary,
-    },
-    retryText: { fontFamily: FontFamily.uiSemiBold, color: theme.accentPrimary },
     headerRefresh: {
       paddingVertical: theme.spacingSm,
       paddingHorizontal: theme.spacingMd,

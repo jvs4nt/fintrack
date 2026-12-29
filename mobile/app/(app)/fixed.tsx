@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -12,33 +12,31 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CategoryPicker } from '@/components/CategoryPicker';
 import { ChoiceModal } from '@/components/ChoiceModal';
+import { LoadError } from '@/components/LoadError';
 import { SheetModal } from '@/components/SheetModal';
 import { TabScreenTransition } from '@/components/TabScreenTransition';
 import { createThemedStyles, useTheme } from '@/src/theme/ThemeContext';
 import { FontFamily } from '@/constants/Typography';
 import { FEATURE_PAYMENTS } from '@/src/config/features';
+import { useSelectedMonth } from '@/src/context/SelectedMonthContext';
+import { useCachedQuery } from '@/src/hooks/useCachedQuery';
+import { formatAmountInput, parseAmountInput } from '@/src/lib/amount';
 import { api } from '@/src/lib/api';
+import { fetchCategories } from '@/src/lib/categories';
 import { ensureCategoryExists } from '@/src/lib/ensureCategory';
-import { computePlanningMonth } from '@/src/lib/yearMonth';
+import { cacheKeys } from '@/src/lib/localCache';
 import { confirmDestructive, toastMessage } from '@/src/utils/alerts';
-import type { Category, FixedExpense, FixedIncome } from '@/src/types';
+import type { FixedExpense, FixedIncome } from '@/src/types';
 
 const PAYMENT_METHODS = ['PIX', 'Débito', 'Crédito', 'Dinheiro', 'Boleto', 'Transferência'];
 
-/** Valor em pt-BR: vírgula decimal e opcionalmente ponto de milhar. */
-function parsePtBrAmount(input: string): number {
-  const s = input.trim();
-  if (!s) return NaN;
-  const lastComma = s.lastIndexOf(',');
-  const lastDot = s.lastIndexOf('.');
-  if (lastComma > lastDot) {
-    return parseFloat(s.replace(/\./g, '').replace(',', '.'));
-  }
-  return parseFloat(s.replace(/,/g, ''));
-}
-
 function formatBrl(n: number) {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n);
+}
+
+async function fetchFixed() {
+  const [incomes, expenses] = await Promise.all([api.fixedIncomes.getAll(), api.fixedExpenses.getAll()]);
+  return { incomes, expenses };
 }
 
 type PropagateCtx = { kind: 'income' | 'expense'; id: number } | null;
@@ -47,13 +45,16 @@ export default function FixedScreen() {
   const theme = useTheme();
   const styles = useStyles();
   const insets = useSafeAreaInsets();
-  const [loading, setLoading] = useState(true);
-  const [planYear, setPlanYear] = useState(new Date().getFullYear());
-  const [planMonth, setPlanMonth] = useState(new Date().getMonth() + 1);
-  const [fixedIncomes, setFixedIncomes] = useState<FixedIncome[]>([]);
-  const [fixedExpenses, setFixedExpenses] = useState<FixedExpense[]>([]);
-  const [incomeCategories, setIncomeCategories] = useState<Category[]>([]);
-  const [expenseCategories, setExpenseCategories] = useState<Category[]>([]);
+  const { selected, planning } = useSelectedMonth();
+  const { year: planYear, month: planMonth } = planning ?? selected;
+  const fixedQuery = useCachedQuery(cacheKeys.fixed, fetchFixed);
+  const categoriesQuery = useCachedQuery(cacheKeys.categories, fetchCategories);
+  const load = fixedQuery.reload;
+  const fixedIncomes = fixedQuery.data?.incomes ?? [];
+  const fixedExpenses = fixedQuery.data?.expenses ?? [];
+  const modalCategories = (type: 'income' | 'expense') => categoriesQuery.data?.[type] ?? [];
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [modalType, setModalType] = useState<'income' | 'expense'>('income');
   const [editingItem, setEditingItem] = useState<FixedIncome | FixedExpense | null>(null);
@@ -66,43 +67,6 @@ export default function FixedScreen() {
     active: true,
   });
   const [propagateCtx, setPropagateCtx] = useState<PropagateCtx>(null);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const settings = await api.settings.get();
-        const p = computePlanningMonth(settings.payday);
-        setPlanYear(p.year);
-        setPlanMonth(p.month);
-      } catch {
-        /* ignore */
-      }
-    })();
-  }, []);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [incomes, expenses, incomeCats, expenseCats] = await Promise.all([
-        api.fixedIncomes.getAll(),
-        api.fixedExpenses.getAll(),
-        api.categories.getAll('income'),
-        api.categories.getAll('expense'),
-      ]);
-      setFixedIncomes(incomes ?? []);
-      setFixedExpenses(expenses ?? []);
-      setIncomeCategories(incomeCats ?? []);
-      setExpenseCategories(expenseCats ?? []);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const monthLabel = new Date(planYear, planMonth - 1).toLocaleDateString('pt-BR', {
     month: 'long',
@@ -129,9 +93,12 @@ export default function FixedScreen() {
   }
 
   async function saveFixed() {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
     try {
       const name = form.name.trim();
-      const amount = parsePtBrAmount(form.amount);
+      const amount = parseAmountInput(form.amount);
       const dayOfMonth = parseInt(form.dayOfMonth.trim(), 10);
 
       if (!name) {
@@ -147,8 +114,8 @@ export default function FixedScreen() {
         return;
       }
 
-      const categoryList = modalType === 'income' ? incomeCategories : expenseCategories;
-      const category = await ensureCategoryExists(api, form.category, modalType, categoryList);
+      const category = await ensureCategoryExists(api, form.category, modalType, modalCategories(modalType));
+      void categoriesQuery.reload();
 
       const data = {
         name,
@@ -185,6 +152,9 @@ export default function FixedScreen() {
       }
     } catch (e) {
       toastMessage('Erro', e instanceof Error ? e.message : 'Falha ao salvar');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
@@ -230,7 +200,7 @@ export default function FixedScreen() {
     setEditingItem(item);
     setForm({
       name: item.name,
-      amount: item.amount.toString(),
+      amount: formatAmountInput(item.amount),
       dayOfMonth: item.dayOfMonth.toString(),
       category: item.category,
       paymentMethod: (item as FixedExpense).paymentMethod || (FEATURE_PAYMENTS ? 'PIX' : ''),
@@ -253,8 +223,17 @@ export default function FixedScreen() {
         </Text>
       </View>
 
-      {loading ? (
-        <ActivityIndicator color={theme.accentPrimary} style={{ marginTop: 24 }} />
+      {fixedQuery.error ? (
+        <LoadError
+          message={fixedQuery.error}
+          showingSaved={fixedQuery.data !== null}
+          onRetry={() => void load()}
+        />
+      ) : null}
+      {!fixedQuery.data ? (
+        fixedQuery.error ? null : (
+          <ActivityIndicator color={theme.accentPrimary} style={{ marginTop: 24 }} />
+        )
       ) : (
         <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
           <View style={styles.sectionRow}>
@@ -332,8 +311,8 @@ export default function FixedScreen() {
             <Pressable style={styles.btnGhost} onPress={() => setShowModal(false)}>
               <Text style={styles.btnGhostText}>Cancelar</Text>
             </Pressable>
-            <Pressable style={styles.btnPrimary} onPress={saveFixed}>
-              <Text style={styles.btnPrimaryText}>Salvar</Text>
+            <Pressable style={[styles.btnPrimary, saving && { opacity: 0.6 }]} onPress={saveFixed} disabled={saving}>
+              <Text style={styles.btnPrimaryText}>{saving ? 'Salvando…' : 'Salvar'}</Text>
             </Pressable>
           </>
         }>
@@ -354,7 +333,7 @@ export default function FixedScreen() {
           type={modalType}
           value={form.category}
           onChange={(category) => setForm({ ...form, category })}
-          categories={modalType === 'income' ? incomeCategories : expenseCategories}
+          categories={modalCategories(modalType)}
         />
         {FEATURE_PAYMENTS && modalType === 'expense' ? (
           <>
