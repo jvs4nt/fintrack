@@ -57,6 +57,7 @@
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
+  --radius-modal: 24px;
 
   /* Transições */
   --transition-fast: 0.15s ease;
@@ -622,46 +623,87 @@ body {
 /* ============================================
    MODAIS
    ============================================ */
+/* <dialog> em tela cheia: o fundo escurecido é o próprio elemento. */
 .modal-overlay {
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: var(--spacing-md);
+  border: none;
   background: var(--overlay-strong);
+  color: var(--text-primary);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1400;
-  animation: fadeIn var(--transition-normal);
+  animation: fadeIn 0.2s ease both;
+}
+
+.modal-overlay::backdrop {
+  background: transparent;
+}
+
+.modal-overlay.is-closing {
+  animation: fadeOut 0.16s ease both;
 }
 
 .modal-container {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 400px;
+  max-height: 100%;
+  padding: var(--spacing-lg);
   background: var(--bg-secondary);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-xl);
-  width: 90%;
+  border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-modal);
+  outline: none;
+  animation: modalCardIn 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.modal-container.modal-form {
   max-width: 500px;
-  max-height: 90vh;
-  overflow-y: auto;
-  animation: slideUp var(--transition-normal);
+}
+
+.modal-container.is-leaving {
+  animation: modalCardOut 0.16s ease both;
+}
+
+.modal-form-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .modal-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-lg);
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-md);
 }
 
 .modal-title {
-  font-size: 1.25rem;
+  font-size: 1.15rem;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .modal-close {
-  background: transparent;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  background: var(--bg-tertiary);
   border: none;
+  border-radius: 50%;
   color: var(--text-secondary);
-  font-size: 1.5rem;
+  font-size: 1.35rem;
+  line-height: 1;
   cursor: pointer;
   transition: color var(--transition-fast);
 }
@@ -671,13 +713,153 @@ body {
 }
 
 .modal-body {
-  margin-bottom: var(--spacing-lg);
+  min-height: 0;
+  overflow-y: auto;
+  /* Espaço para o contorno de foco dos campos não ser cortado pelo scroll. */
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+
+.modal-error {
+  margin-top: var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--accent-danger);
+  border-radius: var(--radius-lg);
+  font-size: 0.85rem;
+  line-height: 1.45;
 }
 
 .modal-footer {
   display: flex;
-  gap: var(--spacing-md);
-  justify-content: flex-end;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-lg);
+}
+
+.modal-footer .btn {
+  flex: 1;
+  min-height: 46px;
+  justify-content: center;
+  border-radius: var(--radius-lg);
+}
+
+.modal-container .btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Sucesso: disco verde, onda e check desenhado, com o texto embaixo. */
+.modal-success {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-lg);
+  padding: var(--spacing-md) 0 var(--spacing-sm);
+  text-align: center;
+  cursor: pointer;
+}
+
+.modal-success-badge {
+  position: relative;
+  width: 84px;
+  height: 84px;
+}
+
+.modal-success-badge::before,
+.modal-success-badge svg {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--accent-primary);
+}
+
+.modal-success-badge::before {
+  content: '';
+  opacity: 0;
+  animation: successHalo 0.72s ease-out 0.14s;
+}
+
+.modal-success-badge svg {
+  animation: successPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.modal-success-badge path {
+  fill: none;
+  stroke: var(--on-accent);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  animation: successDraw 0.32s ease-out 0.2s both;
+}
+
+.modal-success-text {
+  animation: slideUp 0.24s ease-out 0.28s both;
+}
+
+.modal-success-text strong {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--accent-primary);
+}
+
+.modal-success-text p {
+  margin-top: var(--spacing-xs);
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+@keyframes modalCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.94);
+  }
+}
+
+@keyframes modalCardOut {
+  to {
+    opacity: 0;
+    transform: translateY(20px) scale(0.94);
+  }
+}
+
+@keyframes successHalo {
+  from {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+
+@keyframes successPop {
+  from {
+    transform: scale(0.4);
+  }
+}
+
+@keyframes successDraw {
+  from {
+    stroke-dashoffset: 1;
+    stroke-opacity: 0;
+  }
+  1% {
+    stroke-opacity: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-overlay,
+  .modal-overlay *,
+  .modal-overlay *::before {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+  }
 }
 
 /* ============================================
@@ -1982,11 +2164,6 @@ html.theme-transition *::after {
   }
 }
 
-.confirm-dialog {
-  max-width: 440px;
-  width: 100%;
-}
-
 .confirm-message {
   color: var(--text-secondary);
   font-size: 0.95rem;
@@ -2002,6 +2179,8 @@ html.theme-transition *::after {
 
 .confirm-choice-btn {
   width: 100%;
+  min-height: 44px;
+  border-radius: var(--radius-lg);
   text-align: left;
 }
 

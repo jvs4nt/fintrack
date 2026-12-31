@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -11,20 +11,21 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CategoryPicker } from '@/components/CategoryPicker';
 import { LoadError } from '@/components/LoadError';
-import { SheetModal } from '@/components/SheetModal';
+import { FormModal } from '@/components/modal/FormModal';
 import { TabScreenTransition } from '@/components/TabScreenTransition';
 import { createThemedStyles, useTheme } from '@/src/theme/ThemeContext';
 import { FontFamily } from '@/constants/Typography';
 import { FEATURE_PAYMENTS } from '@/src/config/features';
 import { useSelectedMonth } from '@/src/context/SelectedMonthContext';
 import { useCachedQuery } from '@/src/hooks/useCachedQuery';
+import { useModalFlow } from '@/src/hooks/useModalFlow';
 import { formatAmountInput, parseAmountInput } from '@/src/lib/amount';
 import { api } from '@/src/lib/api';
 import { fetchCategories } from '@/src/lib/categories';
 import { ensureCategoryExists } from '@/src/lib/ensureCategory';
 import { cacheKeys } from '@/src/lib/localCache';
 import { YEARS } from '@/src/lib/yearMonth';
-import { confirmDestructive, toastMessage } from '@/src/utils/alerts';
+import { confirmDelete, showError, showSuccess } from '@/src/utils/alerts';
 import type { MonthEntry } from '@/src/types';
 
 const MONTHS = [
@@ -70,9 +71,7 @@ export default function MonthsScreen() {
   const monthData = monthQuery.isPrevious ? null : monthQuery.data;
   const entries = monthData?.entries ?? [];
   const installments = monthData?.installments ?? [];
-  const savingRef = useRef(false);
-  const [saving, setSaving] = useState(false);
-  const [showEntryModal, setShowEntryModal] = useState(false);
+  const entryModal = useModalFlow();
   const [editingEntry, setEditingEntry] = useState<MonthEntry | null>(null);
   const [form, setForm] = useState({
     type: 'expense' as 'income' | 'expense',
@@ -87,10 +86,10 @@ export default function MonthsScreen() {
   async function handleSyncUpsert() {
     try {
       const result = await api.months.syncFixed(selectedYear, selectedMonth, 'upsert');
-      toastMessage('Sync concluído', `${result.created} criado(s), ${result.updated} atualizado(s).`);
+      showSuccess('Sincronizado', `${result.created} criado(s), ${result.updated} atualizado(s).`);
       void monthQuery.reload();
     } catch (e) {
-      toastMessage('Erro', e instanceof Error ? e.message : 'Falha ao sincronizar');
+      showError('Não foi possível sincronizar', e);
     }
   }
 
@@ -105,7 +104,7 @@ export default function MonthsScreen() {
       paymentMethod: '',
       note: '',
     });
-    setShowEntryModal(true);
+    entryModal.open();
   }
 
   function openEdit(entry: MonthEntry) {
@@ -119,26 +118,17 @@ export default function MonthsScreen() {
       paymentMethod: entry.paymentMethod || '',
       note: entry.note || '',
     });
-    setShowEntryModal(true);
+    entryModal.open();
   }
 
-  async function saveEntry() {
-    if (savingRef.current) return;
-    const amount = parseAmountInput(form.amount);
-    if (Number.isNaN(amount) || amount <= 0) {
-      toastMessage('Informe um valor válido maior que zero');
-      return;
-    }
-    savingRef.current = true;
-    setSaving(true);
-    try {
+  function saveEntry() {
+    void entryModal.submit(async () => {
+      const amount = parseAmountInput(form.amount);
+      if (Number.isNaN(amount) || amount <= 0) {
+        throw new Error('Informe um valor válido maior que zero');
+      }
 
-      const category = await ensureCategoryExists(
-        api,
-        form.category,
-        form.type,
-        formCategories
-      );
+      const category = await ensureCategoryExists(api, form.category, form.type, formCategories);
 
       const payload = {
         ...form,
@@ -159,28 +149,17 @@ export default function MonthsScreen() {
           month: selectedMonth,
         });
       }
-      setShowEntryModal(false);
       void monthQuery.reload();
       void categoriesQuery.reload();
-      toastMessage(editingEntry ? 'Atualizado' : 'Criado');
-    } catch (e) {
-      toastMessage('Erro', e instanceof Error ? e.message : 'Falha ao salvar');
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
+      return 'Salvo';
+    });
   }
 
-  async function deleteEntry(id: number) {
-    const ok = await confirmDestructive('Excluir lançamento', 'Tem certeza?');
-    if (!ok) return;
-    try {
-      await api.months.deleteEntry(id);
+  function deleteEntry(entry: MonthEntry) {
+    confirmDelete('Excluir lançamento?', entry.description, async () => {
+      await api.months.deleteEntry(entry.id);
       void monthQuery.reload();
-      toastMessage('Excluído');
-    } catch (e) {
-      toastMessage('Erro', e instanceof Error ? e.message : 'Falha ao excluir');
-    }
+    });
   }
 
   const incomes = entries.filter((e) => e.type === 'income');
@@ -266,7 +245,7 @@ export default function MonthsScreen() {
                 entry={entry}
                 tone="income"
                 onEdit={() => openEdit(entry)}
-                onDelete={() => deleteEntry(entry.id)}
+                onDelete={() => deleteEntry(entry)}
               />
             ))
           ) : (
@@ -281,7 +260,7 @@ export default function MonthsScreen() {
                 entry={entry}
                 tone="expense"
                 onEdit={() => openEdit(entry)}
-                onDelete={() => deleteEntry(entry.id)}
+                onDelete={() => deleteEntry(entry)}
               />
             ))
           ) : (
@@ -326,20 +305,10 @@ export default function MonthsScreen() {
         )}
       </View>
 
-      <SheetModal
-        visible={showEntryModal}
+      <FormModal
+        {...entryModal.props}
         title={editingEntry ? 'Editar lançamento' : 'Novo lançamento'}
-        onClose={() => setShowEntryModal(false)}
-        footer={
-          <>
-            <Pressable style={styles.btnGhost} onPress={() => setShowEntryModal(false)}>
-              <Text style={styles.btnGhostText}>Cancelar</Text>
-            </Pressable>
-            <Pressable style={[styles.btnPrimary, saving && { opacity: 0.6 }]} onPress={saveEntry} disabled={saving}>
-              <Text style={styles.btnPrimaryText}>{saving ? 'Salvando…' : 'Salvar'}</Text>
-            </Pressable>
-          </>
-        }>
+        onSubmit={saveEntry}>
         <Text style={styles.label}>Tipo</Text>
         <View style={styles.rowGap}>
           {(['income', 'expense'] as const).map((t) => (
@@ -406,7 +375,7 @@ export default function MonthsScreen() {
           value={form.note}
           onChangeText={(d) => setForm({ ...form, note: d })}
         />
-      </SheetModal>
+      </FormModal>
     </View>
     </TabScreenTransition>
   );
@@ -612,14 +581,5 @@ const useStyles = createThemedStyles((theme) =>
     pmChipActive: { borderColor: theme.accentPrimary },
     pmChipText: { fontFamily: FontFamily.ui, fontSize: 13, color: theme.textSecondary },
     pmChipTextActive: { color: theme.accentPrimary },
-    btnGhost: { paddingHorizontal: theme.spacingLg, paddingVertical: theme.spacingMd },
-    btnGhostText: { fontFamily: FontFamily.ui, color: theme.textSecondary },
-    btnPrimary: {
-      backgroundColor: theme.accentPrimary,
-      paddingHorizontal: theme.spacingLg,
-      paddingVertical: theme.spacingMd,
-      borderRadius: theme.radiusMd,
-    },
-    btnPrimaryText: { fontFamily: FontFamily.uiSemiBold, color: theme.onAccent },
   })
 );

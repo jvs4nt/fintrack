@@ -9,13 +9,14 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SheetModal } from '@/components/SheetModal';
+import { FormModal } from '@/components/modal/FormModal';
 import { TabScreenTransition } from '@/components/TabScreenTransition';
 import { createThemedStyles, useTheme } from '@/src/theme/ThemeContext';
 import { FontFamily } from '@/constants/Typography';
 import { formatAmountInput, parseAmountInput } from '@/src/lib/amount';
 import { api } from '@/src/lib/api';
-import { confirmDestructive, toastMessage } from '@/src/utils/alerts';
+import { useModalFlow } from '@/src/hooks/useModalFlow';
+import { confirmDelete } from '@/src/utils/alerts';
 import type { Card, Installment } from '@/src/types';
 
 const CARD_COLORS = ['#6c19c9', '#1a1a2e', '#1e3a5f', '#0d4f3c', '#5c1a1a', '#1a4d5c'];
@@ -50,8 +51,8 @@ export default function CardsScreen() {
   const [loading, setLoading] = useState(true);
   const [cards, setCards] = useState<Card[]>([]);
   const [installments, setInstallments] = useState<Installment[]>([]);
-  const [cardModal, setCardModal] = useState(false);
-  const [instModal, setInstModal] = useState(false);
+  const cardModal = useModalFlow();
+  const instModal = useModalFlow();
   const [editingCard, setEditingCard] = useState<Card | null>(null);
   const [editingInst, setEditingInst] = useState<Installment | null>(null);
   const [cardForm, setCardForm] = useState({
@@ -87,8 +88,8 @@ export default function CardsScreen() {
     load();
   }, [load]);
 
-  async function saveCard() {
-    try {
+  function saveCard() {
+    void cardModal.submit(async () => {
       const data = {
         name: cardForm.name,
         lastFourDigits: cardForm.lastFourDigits || undefined,
@@ -99,26 +100,20 @@ export default function CardsScreen() {
       };
       if (editingCard) await api.cards.update(editingCard.id, data);
       else await api.cards.create(data);
-      setCardModal(false);
-      load();
-    } catch (e) {
-      toastMessage('Erro', e instanceof Error ? e.message : '');
-    }
+      void load();
+      return 'Salvo';
+    });
   }
 
-  async function deleteCard(id: number) {
-    const ok = await confirmDestructive('Excluir cartão', 'Tem certeza?');
-    if (!ok) return;
-    try {
-      await api.cards.delete(id);
-      load();
-    } catch (e) {
-      toastMessage('Erro', e instanceof Error ? e.message : '');
-    }
+  function deleteCard(card: Card) {
+    confirmDelete('Excluir cartão?', card.name, async () => {
+      await api.cards.delete(card.id);
+      void load();
+    });
   }
 
-  async function saveInst() {
-    try {
+  function saveInst() {
+    void instModal.submit(async () => {
       const data = {
         description: instForm.description,
         totalAmount: parseAmountInput(instForm.totalAmount),
@@ -128,22 +123,16 @@ export default function CardsScreen() {
       };
       if (editingInst) await api.installments.update(editingInst.id, data);
       else await api.installments.create(data);
-      setInstModal(false);
-      load();
-    } catch (e) {
-      toastMessage('Erro', e instanceof Error ? e.message : '');
-    }
+      void load();
+      return 'Salvo';
+    });
   }
 
-  async function deleteInst(id: number) {
-    const ok = await confirmDestructive('Excluir parcelamento', 'Tem certeza?');
-    if (!ok) return;
-    try {
-      await api.installments.delete(id);
-      load();
-    } catch (e) {
-      toastMessage('Erro', e instanceof Error ? e.message : '');
-    }
+  function deleteInst(inst: Installment) {
+    confirmDelete('Excluir parcelamento?', inst.description, async () => {
+      await api.installments.delete(inst.id);
+      void load();
+    });
   }
 
   return (
@@ -161,7 +150,7 @@ export default function CardsScreen() {
             <Pressable style={styles.btnSm} onPress={() => {
               setEditingCard(null);
               setCardForm({ name: '', lastFourDigits: '', color: CARD_COLORS[0], closingDay: '', dueDay: '', limit: '' });
-              setCardModal(true);
+              cardModal.open();
             }}>
               <Text style={styles.btnSmText}>+ Novo</Text>
             </Pressable>
@@ -215,11 +204,11 @@ export default function CardsScreen() {
                         dueDay: String(card.dueDay),
                         limit: formatAmountInput(card.limit),
                       });
-                      setCardModal(true);
+                      cardModal.open();
                     }}>
                     <Text style={styles.link}>Editar</Text>
                   </Pressable>
-                  <Pressable onPress={() => deleteCard(card.id)}>
+                  <Pressable onPress={() => deleteCard(card)}>
                     <Text style={[styles.link, { color: theme.accentDanger }]}>Excluir</Text>
                   </Pressable>
                 </View>
@@ -242,7 +231,7 @@ export default function CardsScreen() {
                     firstPaymentDate: '',
                     cardId: String(cards[0]?.id ?? ''),
                   });
-                  setInstModal(true);
+                  instModal.open();
                 }}>
                 <Text style={styles.btnSmText}>+ Novo</Text>
               </Pressable>
@@ -278,11 +267,11 @@ export default function CardsScreen() {
                         firstPaymentDate: inst.firstPaymentDate,
                         cardId: String(inst.cardId),
                       });
-                      setInstModal(true);
+                      instModal.open();
                     }}>
                     <Text style={styles.link}>Editar</Text>
                   </Pressable>
-                  <Pressable onPress={() => deleteInst(inst.id)}>
+                  <Pressable onPress={() => deleteInst(inst)}>
                     <Text style={[styles.link, { color: theme.accentDanger }]}>Excluir</Text>
                   </Pressable>
                 </View>
@@ -293,20 +282,7 @@ export default function CardsScreen() {
         </ScrollView>
       )}
 
-      <SheetModal
-        visible={cardModal}
-        title={editingCard ? 'Editar cartão' : 'Novo cartão'}
-        onClose={() => setCardModal(false)}
-        footer={
-          <>
-            <Pressable style={styles.btnGhost} onPress={() => setCardModal(false)}>
-              <Text style={styles.muted}>Cancelar</Text>
-            </Pressable>
-            <Pressable style={styles.btnSm} onPress={saveCard}>
-              <Text style={styles.btnSmText}>Salvar</Text>
-            </Pressable>
-          </>
-        }>
+      <FormModal {...cardModal.props} title={editingCard ? 'Editar cartão' : 'Novo cartão'} onSubmit={saveCard}>
         <Field label="Nome" value={cardForm.name} onChangeText={(t) => setCardForm({ ...cardForm, name: t })} />
         <Field label="Últimos 4 dígitos" value={cardForm.lastFourDigits} onChangeText={(t) => setCardForm({ ...cardForm, lastFourDigits: t })} maxLength={4} />
         <Text style={styles.label}>Cor</Text>
@@ -322,22 +298,9 @@ export default function CardsScreen() {
         <Field label="Dia fechamento" value={cardForm.closingDay} onChangeText={(t) => setCardForm({ ...cardForm, closingDay: t })} keyboardType="number-pad" />
         <Field label="Dia vencimento" value={cardForm.dueDay} onChangeText={(t) => setCardForm({ ...cardForm, dueDay: t })} keyboardType="number-pad" />
         <Field label="Limite" value={cardForm.limit} onChangeText={(t) => setCardForm({ ...cardForm, limit: t })} keyboardType="decimal-pad" />
-      </SheetModal>
+      </FormModal>
 
-      <SheetModal
-        visible={instModal}
-        title={editingInst ? 'Editar parcelamento' : 'Novo parcelamento'}
-        onClose={() => setInstModal(false)}
-        footer={
-          <>
-            <Pressable style={styles.btnGhost} onPress={() => setInstModal(false)}>
-              <Text style={styles.muted}>Cancelar</Text>
-            </Pressable>
-            <Pressable style={styles.btnSm} onPress={saveInst}>
-              <Text style={styles.btnSmText}>Salvar</Text>
-            </Pressable>
-          </>
-        }>
+      <FormModal {...instModal.props} title={editingInst ? 'Editar parcelamento' : 'Novo parcelamento'} onSubmit={saveInst}>
         <Field label="Descrição" value={instForm.description} onChangeText={(t) => setInstForm({ ...instForm, description: t })} />
         <Field label="Valor total" value={instForm.totalAmount} onChangeText={(t) => setInstForm({ ...instForm, totalAmount: t })} keyboardType="decimal-pad" />
         <Field label="Nº parcelas" value={instForm.totalInstallments} onChangeText={(t) => setInstForm({ ...instForm, totalInstallments: t })} keyboardType="number-pad" />
@@ -353,7 +316,7 @@ export default function CardsScreen() {
             </Pressable>
           ))}
         </ScrollView>
-      </SheetModal>
+      </FormModal>
     </View>
     </TabScreenTransition>
   );
@@ -452,7 +415,5 @@ const useStyles = createThemedStyles((theme) =>
     colorDotActive: { borderColor: theme.textPrimary },
     catRow: { paddingVertical: theme.spacingSm, borderBottomWidth: 1, borderBottomColor: theme.border },
     catRowActive: { backgroundColor: theme.bgTertiary },
-    btnGhost: { paddingHorizontal: theme.spacingLg, paddingVertical: theme.spacingMd },
-    muted: { fontFamily: FontFamily.ui, color: theme.textMuted },
   })
 );

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -11,21 +11,21 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CategoryPicker } from '@/components/CategoryPicker';
-import { ChoiceModal } from '@/components/ChoiceModal';
 import { LoadError } from '@/components/LoadError';
-import { SheetModal } from '@/components/SheetModal';
+import { FormModal } from '@/components/modal/FormModal';
 import { TabScreenTransition } from '@/components/TabScreenTransition';
 import { createThemedStyles, useTheme } from '@/src/theme/ThemeContext';
 import { FontFamily } from '@/constants/Typography';
 import { FEATURE_PAYMENTS } from '@/src/config/features';
 import { useSelectedMonth } from '@/src/context/SelectedMonthContext';
 import { useCachedQuery } from '@/src/hooks/useCachedQuery';
+import { useModalFlow } from '@/src/hooks/useModalFlow';
 import { formatAmountInput, parseAmountInput } from '@/src/lib/amount';
 import { api } from '@/src/lib/api';
 import { fetchCategories } from '@/src/lib/categories';
 import { ensureCategoryExists } from '@/src/lib/ensureCategory';
 import { cacheKeys } from '@/src/lib/localCache';
-import { confirmDestructive, toastMessage } from '@/src/utils/alerts';
+import { chooseAction, confirmDelete, showError } from '@/src/utils/alerts';
 import type { FixedExpense, FixedIncome } from '@/src/types';
 
 const PAYMENT_METHODS = ['PIX', 'Débito', 'Crédito', 'Dinheiro', 'Boleto', 'Transferência'];
@@ -39,8 +39,6 @@ async function fetchFixed() {
   return { incomes, expenses };
 }
 
-type PropagateCtx = { kind: 'income' | 'expense'; id: number } | null;
-
 export default function FixedScreen() {
   const theme = useTheme();
   const styles = useStyles();
@@ -53,9 +51,7 @@ export default function FixedScreen() {
   const fixedIncomes = fixedQuery.data?.incomes ?? [];
   const fixedExpenses = fixedQuery.data?.expenses ?? [];
   const modalCategories = (type: 'income' | 'expense') => categoriesQuery.data?.[type] ?? [];
-  const savingRef = useRef(false);
-  const [saving, setSaving] = useState(false);
-  const [showModal, setShowModal] = useState(false);
+  const formModal = useModalFlow();
   const [modalType, setModalType] = useState<'income' | 'expense'>('income');
   const [editingItem, setEditingItem] = useState<FixedIncome | FixedExpense | null>(null);
   const [form, setForm] = useState({
@@ -66,96 +62,64 @@ export default function FixedScreen() {
     paymentMethod: 'PIX',
     active: true,
   });
-  const [propagateCtx, setPropagateCtx] = useState<PropagateCtx>(null);
 
   const monthLabel = new Date(planYear, planMonth - 1).toLocaleDateString('pt-BR', {
     month: 'long',
     year: 'numeric',
   });
 
-  async function runPropagate(choice: 'none' | 'from-month' | 'future-only') {
-    if (!propagateCtx || choice === 'none') {
-      setPropagateCtx(null);
-      return;
-    }
-    const payload = { fromYear: planYear, fromMonth: planMonth, scope: choice as 'from-month' | 'future-only' };
-    try {
-      const result =
-        propagateCtx.kind === 'income'
-          ? await api.fixedIncomes.propagate(propagateCtx.id, payload)
-          : await api.fixedExpenses.propagate(propagateCtx.id, payload);
-      toastMessage('Propagação', `${result.updated} lançamento(s) atualizado(s).`);
-    } catch (e) {
-      toastMessage('Erro', e instanceof Error ? e.message : 'Falha ao propagar');
-    } finally {
-      setPropagateCtx(null);
-    }
+  function askPropagate(kind: 'income' | 'expense', id: number) {
+    const propagate = (scope: 'from-month' | 'future-only') => async () => {
+      const payload = { fromYear: planYear, fromMonth: planMonth, scope };
+      const { updated } =
+        kind === 'income'
+          ? await api.fixedIncomes.propagate(id, payload)
+          : await api.fixedExpenses.propagate(id, payload);
+      return {
+        label: 'Propagado',
+        detail: updated === 1 ? '1 lançamento atualizado.' : `${updated} lançamentos atualizados.`,
+      };
+    };
+
+    chooseAction('Propagar alterações?', 'Atualizar também os lançamentos mensais já criados por este fixo?', [
+      { label: 'Não propagar' },
+      { label: `A partir de ${monthLabel}`, action: propagate('from-month') },
+      { label: 'Só meses futuros', action: propagate('future-only') },
+    ]);
   }
 
   async function saveFixed() {
-    if (savingRef.current) return;
-    savingRef.current = true;
-    setSaving(true);
-    try {
+    const type = modalType;
+    const editing = editingItem;
+
+    const saved = await formModal.submit(async () => {
       const name = form.name.trim();
       const amount = parseAmountInput(form.amount);
       const dayOfMonth = parseInt(form.dayOfMonth.trim(), 10);
 
-      if (!name) {
-        toastMessage('Informe o nome');
-        return;
-      }
-      if (Number.isNaN(amount) || amount <= 0) {
-        toastMessage('Informe um valor válido maior que zero');
-        return;
-      }
+      if (!name) throw new Error('Informe o nome');
+      if (Number.isNaN(amount) || amount <= 0) throw new Error('Informe um valor válido maior que zero');
       if (Number.isNaN(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) {
-        toastMessage('Dia do mês deve ser entre 1 e 31');
-        return;
+        throw new Error('Dia do mês deve ser entre 1 e 31');
       }
 
-      const category = await ensureCategoryExists(api, form.category, modalType, modalCategories(modalType));
+      const category = await ensureCategoryExists(api, form.category, type, modalCategories(type));
       void categoriesQuery.reload();
 
-      const data = {
-        name,
-        amount,
-        dayOfMonth,
-        category,
-        paymentMethod: modalType === 'expense' ? form.paymentMethod : undefined,
-        active: form.active,
-      } as const;
-      if (modalType === 'income') {
-        if (editingItem) {
-          await api.fixedIncomes.update(editingItem.id, data);
-          setShowModal(false);
-          await load();
-          setPropagateCtx({ kind: 'income', id: editingItem.id });
-        } else {
-          await api.fixedIncomes.create(data);
-          setShowModal(false);
-          load();
-          toastMessage('Ganho fixo criado');
-        }
+      const data = { name, amount, dayOfMonth, category, active: form.active };
+      if (type === 'income') {
+        if (editing) await api.fixedIncomes.update(editing.id, data);
+        else await api.fixedIncomes.create(data);
       } else {
-        if (editingItem) {
-          await api.fixedExpenses.update(editingItem.id, { ...data, paymentMethod: form.paymentMethod });
-          setShowModal(false);
-          await load();
-          setPropagateCtx({ kind: 'expense', id: editingItem.id });
-        } else {
-          await api.fixedExpenses.create({ ...data, paymentMethod: form.paymentMethod });
-          setShowModal(false);
-          load();
-          toastMessage('Gasto fixo criado');
-        }
+        const expense = { ...data, paymentMethod: form.paymentMethod };
+        if (editing) await api.fixedExpenses.update(editing.id, expense);
+        else await api.fixedExpenses.create(expense);
       }
-    } catch (e) {
-      toastMessage('Erro', e instanceof Error ? e.message : 'Falha ao salvar');
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
+      void load();
+      return 'Salvo';
+    });
+
+    if (saved && editing) askPropagate(type, editing.id);
   }
 
   async function toggleActive(type: 'income' | 'expense', id: number, current: boolean) {
@@ -164,21 +128,16 @@ export default function FixedScreen() {
       else await api.fixedExpenses.update(id, { active: !current });
       load();
     } catch (e) {
-      toastMessage('Erro', e instanceof Error ? e.message : '');
+      showError('Não foi possível atualizar', e);
     }
   }
 
-  async function deleteFixed(type: 'income' | 'expense', id: number) {
-    const ok = await confirmDestructive('Excluir item fixo', 'Tem certeza?');
-    if (!ok) return;
-    try {
-      if (type === 'income') await api.fixedIncomes.delete(id);
-      else await api.fixedExpenses.delete(id);
-      load();
-      toastMessage('Excluído');
-    } catch (e) {
-      toastMessage('Erro', e instanceof Error ? e.message : '');
-    }
+  function deleteFixed(type: 'income' | 'expense', item: FixedIncome | FixedExpense) {
+    confirmDelete('Excluir item fixo?', item.name, async () => {
+      if (type === 'income') await api.fixedIncomes.delete(item.id);
+      else await api.fixedExpenses.delete(item.id);
+      void load();
+    });
   }
 
   function openNew(type: 'income' | 'expense') {
@@ -192,7 +151,7 @@ export default function FixedScreen() {
       paymentMethod: FEATURE_PAYMENTS && type === 'expense' ? 'PIX' : '',
       active: true,
     });
-    setShowModal(true);
+    formModal.open();
   }
 
   function openEdit(type: 'income' | 'expense', item: FixedIncome | FixedExpense) {
@@ -206,7 +165,7 @@ export default function FixedScreen() {
       paymentMethod: (item as FixedExpense).paymentMethod || (FEATURE_PAYMENTS ? 'PIX' : ''),
       active: item.active,
     });
-    setShowModal(true);
+    formModal.open();
   }
 
   const totalIn = fixedIncomes.reduce((s, i) => s + i.amount, 0);
@@ -252,7 +211,7 @@ export default function FixedScreen() {
               active={inc.active}
               onToggle={() => toggleActive('income', inc.id, inc.active)}
               onEdit={() => openEdit('income', inc)}
-              onDelete={() => deleteFixed('income', inc.id)}
+              onDelete={() => deleteFixed('income', inc)}
             />
           ))}
           {!fixedIncomes.length ? <Text style={styles.empty}>Nenhum ganho fixo</Text> : null}
@@ -273,7 +232,7 @@ export default function FixedScreen() {
               active={ex.active}
               onToggle={() => toggleActive('expense', ex.id, ex.active)}
               onEdit={() => openEdit('expense', ex)}
-              onDelete={() => deleteFixed('expense', ex.id)}
+              onDelete={() => deleteFixed('expense', ex)}
             />
           ))}
           {!fixedExpenses.length ? <Text style={styles.empty}>Nenhum gasto fixo</Text> : null}
@@ -289,33 +248,10 @@ export default function FixedScreen() {
         </ScrollView>
       )}
 
-      <ChoiceModal
-        visible={!!propagateCtx}
-        title="Propagar alterações?"
-        message={`Atualizar lançamentos mensais vinculados? Referência: ${monthLabel}`}
-        options={[
-          { id: 'none', label: 'Não propagar' },
-          { id: 'from-month', label: `A partir de ${monthLabel}` },
-          { id: 'future-only', label: 'Só meses futuros' },
-        ]}
-        onPick={(id) => runPropagate(id)}
-        onCancel={() => setPropagateCtx(null)}
-      />
-
-      <SheetModal
-        visible={showModal}
+      <FormModal
+        {...formModal.props}
         title={editingItem ? 'Editar fixo' : modalType === 'income' ? 'Novo ganho fixo' : 'Novo gasto fixo'}
-        onClose={() => setShowModal(false)}
-        footer={
-          <>
-            <Pressable style={styles.btnGhost} onPress={() => setShowModal(false)}>
-              <Text style={styles.btnGhostText}>Cancelar</Text>
-            </Pressable>
-            <Pressable style={[styles.btnPrimary, saving && { opacity: 0.6 }]} onPress={saveFixed} disabled={saving}>
-              <Text style={styles.btnPrimaryText}>{saving ? 'Salvando…' : 'Salvar'}</Text>
-            </Pressable>
-          </>
-        }>
+        onSubmit={() => void saveFixed()}>
         <Text style={styles.label}>Nome</Text>
         <TextInput style={styles.input} value={form.name} onChangeText={(t) => setForm({ ...form, name: t })} />
         <Text style={styles.label}>Valor</Text>
@@ -354,7 +290,7 @@ export default function FixedScreen() {
           <Text style={styles.label}>Ativo</Text>
           <Switch value={form.active} onValueChange={(v) => setForm({ ...form, active: v })} />
         </View>
-      </SheetModal>
+      </FormModal>
     </View>
     </TabScreenTransition>
   );
@@ -493,14 +429,5 @@ const useStyles = createThemedStyles((theme) =>
     pmChipActive: { borderColor: theme.accentPrimary },
     pmText: { fontFamily: FontFamily.ui, fontSize: 13, color: theme.textSecondary },
     pmTextActive: { color: theme.accentPrimary },
-    btnGhost: { paddingHorizontal: theme.spacingLg, paddingVertical: theme.spacingMd },
-    btnGhostText: { fontFamily: FontFamily.ui, color: theme.textSecondary },
-    btnPrimary: {
-      backgroundColor: theme.accentPrimary,
-      paddingHorizontal: theme.spacingLg,
-      paddingVertical: theme.spacingMd,
-      borderRadius: theme.radiusMd,
-    },
-    btnPrimaryText: { fontFamily: FontFamily.uiSemiBold, color: theme.onAccent },
   })
 );

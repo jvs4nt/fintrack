@@ -16,6 +16,7 @@ import { useAuth } from '@/src/context/AuthContext';
 import { useSelectedMonth } from '@/src/context/SelectedMonthContext';
 import { api } from '@/src/lib/api';
 import { createThemedStyles, ThemePreference, useAppTheme } from '@/src/theme/ThemeContext';
+import { showSuccess } from '@/src/utils/alerts';
 
 const THEME_OPTIONS: { id: ThemePreference; label: string; icon: ComponentProps<typeof Ionicons>['name'] }[] = [
   { id: 'light', label: 'Claro', icon: 'sunny-outline' },
@@ -31,7 +32,6 @@ export default function SettingsScreen() {
   const [payday, setPayday] = useState('1');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -59,11 +59,10 @@ export default function SettingsScreen() {
     }
     setSaving(true);
     setError(null);
-    setMessage(null);
     try {
       await api.settings.update(n);
       applyPayday(n);
-      setMessage('Salvo.');
+      showSuccess('Salvo');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erro ao salvar');
     } finally {
@@ -75,7 +74,6 @@ export default function SettingsScreen() {
     <PageShell title="Ajustes" subtitle="Payday, aparência e conta">
       {loading ? <ActivityIndicator color={theme.accentPrimary} style={{ marginVertical: 16 }} /> : null}
       {error ? <Text style={styles.err}>{error}</Text> : null}
-      {message ? <Text style={styles.ok}>{message}</Text> : null}
 
       <Text style={styles.label}>Dia de receber (1–31)</Text>
       <TextInput
@@ -238,11 +236,6 @@ const useStyles = createThemedStyles((theme) =>
     err: {
       fontFamily: FontFamily.ui,
       color: theme.accentDanger,
-      marginBottom: theme.spacingSm,
-    },
-    ok: {
-      fontFamily: FontFamily.ui,
-      color: theme.accentPrimary,
       marginBottom: theme.spacingSm,
     },
   })

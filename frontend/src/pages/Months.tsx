@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useApi } from '../hooks/useApi';
 import { useToast } from '../components/ToastProvider';
 import { useConfirm } from '../components/ConfirmDialog';
+import { FormModal } from '../components/Modal';
+import { useModalFlow } from '../hooks/useModalFlow';
 import { BudgetItem, Category, InstallmentMonthView, MonthEntry } from '../types';
 import LoadingLogo from '../components/LoadingLogo';
 import CategoryPicker from '../components/CategoryPicker';
@@ -35,7 +37,7 @@ interface MonthsProps {
 function Months({ selectedYear, selectedMonth, setSelectedMonth, setSelectedYear }: MonthsProps) {
   const api = useApi();
   const toast = useToast();
-  const { confirm } = useConfirm();
+  const { confirmDelete } = useConfirm();
   const [loading, setLoading] = useState<boolean>(false);
   const [entries, setEntries] = useState<MonthEntry[]>([]);
   const [installments, setInstallments] = useState<InstallmentMonthView[]>([]);
@@ -44,7 +46,7 @@ function Months({ selectedYear, selectedMonth, setSelectedMonth, setSelectedYear
   const [budgetItems, setBudgetItems] = useState<BudgetItem[]>([]);
   const [budgetLimits, setBudgetLimits] = useState<Record<string, string>>({});
   const [savingBudgets, setSavingBudgets] = useState(false);
-  const [showModal, setShowModal] = useState<boolean>(false);
+  const entryModal = useModalFlow();
   const [editingEntry, setEditingEntry] = useState<MonthEntry | null>(null);
   const [formData, setFormData] = useState({
     type: 'expense' as 'income' | 'expense',
@@ -138,7 +140,7 @@ function Months({ selectedYear, selectedMonth, setSelectedMonth, setSelectedYear
       paymentMethod: '',
       note: '',
     });
-    setShowModal(true);
+    entryModal.open();
   };
 
   // Abrir modal para editar
@@ -153,13 +155,12 @@ function Months({ selectedYear, selectedMonth, setSelectedMonth, setSelectedYear
       paymentMethod: entry.paymentMethod || '',
       note: entry.note || '',
     });
-    setShowModal(true);
+    entryModal.open();
   };
 
   // Salvar lançamento
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
+  const handleSave = () =>
+    entryModal.submit(async () => {
       const category = await ensureCategoryExists(
         api,
         formData.category,
@@ -182,31 +183,15 @@ function Months({ selectedYear, selectedMonth, setSelectedMonth, setSelectedYear
           month: selectedMonth,
         });
       }
-      setShowModal(false);
       loadMonthData();
-      toast.success(editingEntry ? 'Lançamento atualizado.' : 'Lançamento criado.');
-    } catch (err: any) {
-      toast.error('Erro ao salvar: ' + err.message);
-    }
-  };
-
-  const handleDelete = async (id: number) => {
-    const ok = await confirm({
-      title: 'Excluir lançamento',
-      message: 'Tem certeza que deseja excluir este lançamento?',
-      confirmLabel: 'Excluir',
-      danger: true,
+      return 'Salvo';
     });
-    if (!ok) return;
 
-    try {
-      await api.months.deleteEntry(id);
+  const handleDelete = (entry: MonthEntry) =>
+    confirmDelete('Excluir lançamento?', entry.description, async () => {
+      await api.months.deleteEntry(entry.id);
       loadMonthData();
-      toast.success('Lançamento excluído.');
-    } catch (err: any) {
-      toast.error('Erro ao excluir: ' + err.message);
-    }
-  };
+    });
 
   // Formatador de moeda
   const formatCurrency = (value: number) => {
@@ -325,7 +310,7 @@ function Months({ selectedYear, selectedMonth, setSelectedMonth, setSelectedYear
                         <button className="btn-icon" onClick={() => handleEdit(entry)}>
                           ✏️
                         </button>
-                        <button className="btn-icon" onClick={() => handleDelete(entry.id)}>
+                        <button className="btn-icon" onClick={() => handleDelete(entry)}>
                           🗑️
                         </button>
                       </div>
@@ -365,7 +350,7 @@ function Months({ selectedYear, selectedMonth, setSelectedMonth, setSelectedYear
                         <button className="btn-icon" onClick={() => handleEdit(entry)}>
                           ✏️
                         </button>
-                        <button className="btn-icon" onClick={() => handleDelete(entry.id)}>
+                        <button className="btn-icon" onClick={() => handleDelete(entry)}>
                           🗑️
                         </button>
                       </div>
@@ -522,138 +507,113 @@ function Months({ selectedYear, selectedMonth, setSelectedMonth, setSelectedYear
       )}
 
       {/* Modal de Lançamento */}
-      {showModal && (
-        <div className="modal-overlay" onClick={() => setShowModal(false)}>
-          <div className="modal-container" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-title">
-                {editingEntry ? 'Editar Lançamento' : 'Novo Lançamento'}
-              </h3>
-              <button className="modal-close" onClick={() => setShowModal(false)}>
-                ×
-              </button>
-            </div>
+      <FormModal
+        {...entryModal.props}
+        title={editingEntry ? 'Editar Lançamento' : 'Novo Lançamento'}
+        onSubmit={handleSave}
+        submitLabel={editingEntry ? 'Atualizar' : 'Salvar'}
+      >
+        <div className="form-group">
+          <label className="form-label">Tipo</label>
+          <select
+            className="form-select"
+            value={formData.type}
+            onChange={(e) =>
+              setFormData({
+                ...formData,
+                type: e.target.value as 'income' | 'expense',
+                category: '',
+              })
+            }
+          >
+            <option value="income">Ganho</option>
+            <option value="expense">Gasto</option>
+          </select>
+        </div>
 
-            <form onSubmit={handleSave}>
-              <div className="modal-body">
-                <div className="form-group">
-                  <label className="form-label">Tipo</label>
-                  <select
-                    className="form-select"
-                    value={formData.type}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        type: e.target.value as 'income' | 'expense',
-                        category: '',
-                      })
-                    }
-                  >
-                    <option value="income">Ganho</option>
-                    <option value="expense">Gasto</option>
-                  </select>
-                </div>
+        <div className="form-group">
+          <label className="form-label">Descrição</label>
+          <input
+            className="form-input"
+            type="text"
+            value={formData.description}
+            onChange={(e) =>
+              setFormData({ ...formData, description: e.target.value })
+            }
+            required
+            placeholder="Ex: Salário, Aluguel..."
+          />
+        </div>
 
-                <div className="form-group">
-                  <label className="form-label">Descrição</label>
-                  <input
-                    className="form-input"
-                    type="text"
-                    value={formData.description}
-                    onChange={(e) =>
-                      setFormData({ ...formData, description: e.target.value })
-                    }
-                    required
-                    placeholder="Ex: Salário, Aluguel..."
-                  />
-                </div>
+        <div className="form-row">
+          <div className="form-group">
+            <label className="form-label">Valor</label>
+            <input
+              className="form-input"
+              type="number"
+              step="0.01"
+              value={formData.amount}
+              onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
+              required
+              placeholder="0.00"
+            />
+          </div>
 
-                <div className="form-row">
-                  <div className="form-group">
-                    <label className="form-label">Valor</label>
-                    <input
-                      className="form-input"
-                      type="number"
-                      step="0.01"
-                      value={formData.amount}
-                      onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
-                      required
-                      placeholder="0.00"
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Data</label>
-                    <input
-                      className="form-input"
-                      type="date"
-                      value={formData.date}
-                      onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Categoria</label>
-                  <CategoryPicker
-                    key={formData.type}
-                    type={formData.type}
-                    value={formData.category}
-                    onChange={(category) => setFormData({ ...formData, category })}
-                    categories={formCategories}
-                  />
-                </div>
-
-                {FEATURE_PAYMENTS && formData.type === 'expense' && (
-                  <div className="form-group">
-                    <label className="form-label">Forma de Pagamento</label>
-                    <select
-                      className="form-select"
-                      value={formData.paymentMethod}
-                      onChange={(e) =>
-                        setFormData({ ...formData, paymentMethod: e.target.value })
-                      }
-                    >
-                      <option value="">Selecione</option>
-                      <option value="PIX">PIX</option>
-                      <option value="Débito">Débito</option>
-                      <option value="Crédito">Crédito</option>
-                      <option value="Dinheiro">Dinheiro</option>
-                      <option value="Boleto">Boleto</option>
-                      <option value="Transferência">Transferência</option>
-                    </select>
-                  </div>
-                )}
-
-                <div className="form-group">
-                  <label className="form-label">Observações</label>
-                  <textarea
-                    className="form-input"
-                    value={formData.note}
-                    onChange={(e) => setFormData({ ...formData, note: e.target.value })}
-                    placeholder="Opcional"
-                    rows={3}
-                  />
-                </div>
-              </div>
-
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowModal(false)}
-                >
-                  Cancelar
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  {editingEntry ? 'Atualizar' : 'Salvar'}
-                </button>
-              </div>
-            </form>
+          <div className="form-group">
+            <label className="form-label">Data</label>
+            <input
+              className="form-input"
+              type="date"
+              value={formData.date}
+              onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+              required
+            />
           </div>
         </div>
-      )}
+
+        <div className="form-group">
+          <label className="form-label">Categoria</label>
+          <CategoryPicker
+            key={formData.type}
+            type={formData.type}
+            value={formData.category}
+            onChange={(category) => setFormData({ ...formData, category })}
+            categories={formCategories}
+          />
+        </div>
+
+        {FEATURE_PAYMENTS && formData.type === 'expense' && (
+          <div className="form-group">
+            <label className="form-label">Forma de Pagamento</label>
+            <select
+              className="form-select"
+              value={formData.paymentMethod}
+              onChange={(e) =>
+                setFormData({ ...formData, paymentMethod: e.target.value })
+              }
+            >
+              <option value="">Selecione</option>
+              <option value="PIX">PIX</option>
+              <option value="Débito">Débito</option>
+              <option value="Crédito">Crédito</option>
+              <option value="Dinheiro">Dinheiro</option>
+              <option value="Boleto">Boleto</option>
+              <option value="Transferência">Transferência</option>
+            </select>
+          </div>
+        )}
+
+        <div className="form-group">
+          <label className="form-label">Observações</label>
+          <textarea
+            className="form-input"
+            value={formData.note}
+            onChange={(e) => setFormData({ ...formData, note: e.target.value })}
+            placeholder="Opcional"
+            rows={3}
+          />
+        </div>
+      </FormModal>
     </div>
   );
 }

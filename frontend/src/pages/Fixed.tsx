@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useApi } from '../hooks/useApi';
 import { useToast } from '../components/ToastProvider';
 import { useConfirm } from '../components/ConfirmDialog';
+import { FormModal } from '../components/Modal';
+import { useModalFlow } from '../hooks/useModalFlow';
 import { Category, FixedIncome, FixedExpense } from '../types';
 import LoadingLogo from '../components/LoadingLogo';
 import CategoryPicker from '../components/CategoryPicker';
@@ -16,11 +18,11 @@ interface FixedProps {
 function Fixed({ selectedYear, selectedMonth }: FixedProps) {
   const api = useApi();
   const toast = useToast();
-  const { confirm, choose } = useConfirm();
+  const { confirmDelete, chooseAction } = useConfirm();
   const [loading, setLoading] = useState<boolean>(true);
   const [fixedIncomes, setFixedIncomes] = useState<FixedIncome[]>([]);
   const [fixedExpenses, setFixedExpenses] = useState<FixedExpense[]>([]);
-  const [showModal, setShowModal] = useState<boolean>(false);
+  const formModal = useModalFlow();
   const [modalType, setModalType] = useState<'income' | 'expense'>('income');
   const [editingItem, setEditingItem] = useState<FixedIncome | FixedExpense | null>(null);
   const [formData, setFormData] = useState({
@@ -61,39 +63,33 @@ function Fixed({ selectedYear, selectedMonth }: FixedProps) {
     }
   }
 
-  async function handlePropagateAfterEdit(
-    type: 'income' | 'expense',
-    id: number
-  ) {
+  function askPropagate(type: 'income' | 'expense', id: number) {
     const monthLabel = new Date(selectedYear, selectedMonth - 1).toLocaleDateString('pt-BR', {
       month: 'long',
       year: 'numeric',
     });
 
-    const choice = await choose({
-      title: 'Propagar alterações?',
-      message: 'Atualizar lançamentos mensais vinculados a este fixo?',
-      choices: [
-        { id: 'none', label: 'Não propagar' },
-        { id: 'from-month', label: `A partir de ${monthLabel}` },
-        { id: 'future-only', label: 'Só meses futuros' },
-      ],
-    });
-
-    if (!choice || choice === 'none') return;
-
-    const payload = {
-      fromYear: selectedYear,
-      fromMonth: selectedMonth,
-      scope: choice as 'from-month' | 'future-only',
+    const propagate = (scope: 'from-month' | 'future-only') => async () => {
+      const payload = { fromYear: selectedYear, fromMonth: selectedMonth, scope };
+      const { updated } =
+        type === 'income'
+          ? await api.fixedIncomes.propagate(id, payload)
+          : await api.fixedExpenses.propagate(id, payload);
+      return {
+        label: 'Propagado',
+        detail: updated === 1 ? '1 lançamento atualizado.' : `${updated} lançamentos atualizados.`,
+      };
     };
 
-    const result =
-      type === 'income'
-        ? await api.fixedIncomes.propagate(id, payload)
-        : await api.fixedExpenses.propagate(id, payload);
-
-    toast.success(`${result.updated} lançamento(s) atualizado(s).`);
+    chooseAction(
+      'Propagar alterações?',
+      'Atualizar também os lançamentos mensais já criados por este fixo?',
+      [
+        { label: 'Não propagar' },
+        { label: `A partir de ${monthLabel}`, action: propagate('from-month') },
+        { label: 'Só meses futuros', action: propagate('future-only') },
+      ]
+    );
   }
 
   // Abrir modal para novo item
@@ -108,7 +104,7 @@ function Fixed({ selectedYear, selectedMonth }: FixedProps) {
       paymentMethod: FEATURE_PAYMENTS && type === 'expense' ? 'PIX' : '',
       active: true,
     });
-    setShowModal(true);
+    formModal.open();
   };
 
   // Abrir modal para editar
@@ -123,20 +119,17 @@ function Fixed({ selectedYear, selectedMonth }: FixedProps) {
       paymentMethod: (item as FixedExpense).paymentMethod || '',
       active: item.active,
     });
-    setShowModal(true);
+    formModal.open();
   };
 
   // Salvar item
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      const categoryList = modalType === 'income' ? incomeCategories : expenseCategories;
-      const category = await ensureCategoryExists(
-        api,
-        formData.category,
-        modalType,
-        categoryList
-      );
+  const handleSave = async () => {
+    const type = modalType;
+    const editing = editingItem;
+
+    const saved = await formModal.submit(async () => {
+      const categoryList = type === 'income' ? incomeCategories : expenseCategories;
+      const category = await ensureCategoryExists(api, formData.category, type, categoryList);
 
       const data = {
         ...formData,
@@ -145,34 +138,14 @@ function Fixed({ selectedYear, selectedMonth }: FixedProps) {
         dayOfMonth: parseInt(formData.dayOfMonth),
       };
 
-      if (modalType === 'income') {
-        if (editingItem) {
-          await api.fixedIncomes.update(editingItem.id, data);
-          setShowModal(false);
-          await loadFixedData();
-          await handlePropagateAfterEdit('income', editingItem.id);
-        } else {
-          await api.fixedIncomes.create(data);
-          setShowModal(false);
-          loadFixedData();
-          toast.success('Ganho fixo criado.');
-        }
-      } else {
-        if (editingItem) {
-          await api.fixedExpenses.update(editingItem.id, data);
-          setShowModal(false);
-          await loadFixedData();
-          await handlePropagateAfterEdit('expense', editingItem.id);
-        } else {
-          await api.fixedExpenses.create(data);
-          setShowModal(false);
-          loadFixedData();
-          toast.success('Gasto fixo criado.');
-        }
-      }
-    } catch (err: any) {
-      toast.error('Erro ao salvar: ' + err.message);
-    }
+      const resource = type === 'income' ? api.fixedIncomes : api.fixedExpenses;
+      if (editing) await resource.update(editing.id, data);
+      else await resource.create(data);
+      loadFixedData();
+      return 'Salvo';
+    });
+
+    if (saved && editing) askPropagate(type, editing.id);
   };
 
   // Toggle ativo/inativo
@@ -190,27 +163,12 @@ function Fixed({ selectedYear, selectedMonth }: FixedProps) {
     }
   };
 
-  const handleDelete = async (type: 'income' | 'expense', id: number) => {
-    const ok = await confirm({
-      title: 'Excluir item fixo',
-      message: 'Tem certeza que deseja excluir este item fixo?',
-      confirmLabel: 'Excluir',
-      danger: true,
-    });
-    if (!ok) return;
-
-    try {
-      if (type === 'income') {
-        await api.fixedIncomes.delete(id);
-      } else {
-        await api.fixedExpenses.delete(id);
-      }
+  const handleDelete = (type: 'income' | 'expense', item: FixedIncome | FixedExpense) =>
+    confirmDelete('Excluir item fixo?', item.name, async () => {
+      if (type === 'income') await api.fixedIncomes.delete(item.id);
+      else await api.fixedExpenses.delete(item.id);
       loadFixedData();
-      toast.success('Item fixo excluído.');
-    } catch (err: any) {
-      toast.error('Erro ao excluir: ' + err.message);
-    }
-  };
+    });
 
   // Formatador de moeda
   const formatCurrency = (value: number) => {
@@ -307,7 +265,7 @@ function Fixed({ selectedYear, selectedMonth }: FixedProps) {
                         <button className="btn-icon" onClick={() => handleEdit('income', income)}>
                           ✏️
                         </button>
-                        <button className="btn-icon" onClick={() => handleDelete('income', income.id)}>
+                        <button className="btn-icon" onClick={() => handleDelete('income', income)}>
                           🗑️
                         </button>
                       </div>
@@ -380,7 +338,7 @@ function Fixed({ selectedYear, selectedMonth }: FixedProps) {
                         <button className="btn-icon" onClick={() => handleEdit('expense', expense)}>
                           ✏️
                         </button>
-                        <button className="btn-icon" onClick={() => handleDelete('expense', expense.id)}>
+                        <button className="btn-icon" onClick={() => handleDelete('expense', expense)}>
                           🗑️
                         </button>
                       </div>
@@ -461,123 +419,96 @@ function Fixed({ selectedYear, selectedMonth }: FixedProps) {
       )}
 
       {/* Modal */}
-      {showModal && (
-        <div className="modal-overlay" onClick={() => setShowModal(false)}>
-          <div className="modal-container" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-title">
-                {editingItem
-                  ? `Editar ${modalType === 'income' ? 'Ganho' : 'Gasto'} Fixo`
-                  : `Novo ${modalType === 'income' ? 'Ganho' : 'Gasto'} Fixo`}
-              </h3>
-              <button className="modal-close" onClick={() => setShowModal(false)}>
-                ×
-              </button>
-            </div>
+      <FormModal
+        {...formModal.props}
+        title={`${editingItem ? 'Editar' : 'Novo'} ${modalType === 'income' ? 'Ganho' : 'Gasto'} Fixo`}
+        onSubmit={handleSave}
+        submitLabel={editingItem ? 'Atualizar' : 'Salvar'}
+      >
+        <div className="form-group">
+          <label className="form-label">Nome</label>
+          <input
+            className="form-input"
+            type="text"
+            value={formData.name}
+            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+            required
+            placeholder={
+              modalType === 'income' ? 'Ex: Salário, Freelance' : 'Ex: Aluguel, Netflix'
+            }
+          />
+        </div>
 
-            <form onSubmit={handleSave}>
-              <div className="modal-body">
-                <div className="form-group">
-                  <label className="form-label">Nome</label>
-                  <input
-                    className="form-input"
-                    type="text"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    required
-                    placeholder={
-                      modalType === 'income' ? 'Ex: Salário, Freelance' : 'Ex: Aluguel, Netflix'
-                    }
-                  />
-                </div>
+        <div className="form-row">
+          <div className="form-group">
+            <label className="form-label">Valor</label>
+            <input
+              className="form-input"
+              type="number"
+              step="0.01"
+              value={formData.amount}
+              onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
+              required
+              placeholder="0.00"
+            />
+          </div>
 
-                <div className="form-row">
-                  <div className="form-group">
-                    <label className="form-label">Valor</label>
-                    <input
-                      className="form-input"
-                      type="number"
-                      step="0.01"
-                      value={formData.amount}
-                      onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
-                      required
-                      placeholder="0.00"
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Dia do Mês</label>
-                    <input
-                      className="form-input"
-                      type="number"
-                      min="1"
-                      max="31"
-                      value={formData.dayOfMonth}
-                      onChange={(e) => setFormData({ ...formData, dayOfMonth: e.target.value })}
-                      required
-                      placeholder="1-31"
-                    />
-                  </div>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Categoria</label>
-                  <CategoryPicker
-                    key={modalType}
-                    type={modalType}
-                    value={formData.category}
-                    onChange={(category) => setFormData({ ...formData, category })}
-                    categories={modalType === 'income' ? incomeCategories : expenseCategories}
-                  />
-                </div>
-
-                {FEATURE_PAYMENTS && modalType === 'expense' && (
-                  <div className="form-group">
-                    <label className="form-label">Forma de Pagamento</label>
-                    <select
-                      className="form-select"
-                      value={formData.paymentMethod}
-                      onChange={(e) => setFormData({ ...formData, paymentMethod: e.target.value })}
-                      required
-                    >
-                      <option value="">Selecione</option>
-                      {paymentMethods.map((method) => (
-                        <option key={method} value={method}>
-                          {method}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                <div className="form-group">
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--spacing-sm)', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={formData.active}
-                      onChange={(e) => setFormData({ ...formData, active: e.target.checked })}
-                    />
-                    Ativo
-                  </label>
-                </div>
-              </div>
-
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowModal(false)}
-                >
-                  Cancelar
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  {editingItem ? 'Atualizar' : 'Salvar'}
-                </button>
-              </div>
-            </form>
+          <div className="form-group">
+            <label className="form-label">Dia do Mês</label>
+            <input
+              className="form-input"
+              type="number"
+              min="1"
+              max="31"
+              value={formData.dayOfMonth}
+              onChange={(e) => setFormData({ ...formData, dayOfMonth: e.target.value })}
+              required
+              placeholder="1-31"
+            />
           </div>
         </div>
-      )}
+
+        <div className="form-group">
+          <label className="form-label">Categoria</label>
+          <CategoryPicker
+            key={modalType}
+            type={modalType}
+            value={formData.category}
+            onChange={(category) => setFormData({ ...formData, category })}
+            categories={modalType === 'income' ? incomeCategories : expenseCategories}
+          />
+        </div>
+
+        {FEATURE_PAYMENTS && modalType === 'expense' && (
+          <div className="form-group">
+            <label className="form-label">Forma de Pagamento</label>
+            <select
+              className="form-select"
+              value={formData.paymentMethod}
+              onChange={(e) => setFormData({ ...formData, paymentMethod: e.target.value })}
+              required
+            >
+              <option value="">Selecione</option>
+              {paymentMethods.map((method) => (
+                <option key={method} value={method}>
+                  {method}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <div className="form-group">
+          <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--spacing-sm)', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={formData.active}
+              onChange={(e) => setFormData({ ...formData, active: e.target.checked })}
+            />
+            Ativo
+          </label>
+        </div>
+      </FormModal>
     </div>
   );
 }

@@ -12,7 +12,7 @@ Leia conforme a tarefa:
 
 | Caminho | Conteúdo |
 |---------|----------|
-| `app/_layout.tsx` | Providers (tema → auth → confirmação), fontes, splash, Stack raiz |
+| `app/_layout.tsx` | Providers (tema → auth → diálogos), fontes, splash, Stack raiz |
 | `app/(auth)/login.tsx` | Login, cadastro e link mágico |
 | `app/(app)/_layout.tsx` | Proteção de sessão, `SelectedMonthProvider` e abas |
 | `app/(app)/*.tsx` | Telas: `index` (Dashboard), `months`, `fixed`, `settings`; ocultas: `cards`, `savings`, `agent` |
@@ -34,7 +34,9 @@ Sobras do template Expo, sem uso no app: `EditScreenInfo`, `ExternalLink`, `Styl
 - **Mês:** Dashboard e Meses compartilham `useSelectedMonth()`; espere `ready` antes de buscar dados.
 - **Valor digitado:** o teclado `decimal-pad` em pt-BR produz vírgula. Leia com `parseAmountInput` e preencha a edição com `formatAmountInput` (`src/lib/amount.ts`); nunca `parseFloat` direto.
 - **Datas:** `MonthEntry.date` é string `YYYY-MM-DD`. Para exibir, `new Date(date + 'T12:00:00')`; sem a hora, o fuso do Brasil mostra o dia anterior.
-- **Feedback:** `confirmDestructive()` antes de excluir e `toastMessage()` para avisos (`src/utils/alerts.ts`).
+- **Modal:** nunca `Modal` ou `Alert` do React Native direto; tudo passa por `components/modal/AppModal`.
+  - Formulário: `const flow = useModalFlow()` + `<FormModal {...flow.props} title onSubmit>`. Grave dentro de `flow.submit(async () => { …; return 'Salvo' })`: o retorno vira o check verde e o que for lançado (validação incluída) aparece no próprio modal.
+  - Fora de formulário (`src/utils/alerts.ts`): `confirmDelete()`, `chooseAction()`, `showSuccess()` e `showError()`. Não os chame com um `FormModal` aberto: o iOS não apresenta dois modais ao mesmo tempo. `await flow.submit()` só resolve depois que o modal saiu da tela.
 - **Categoria:** `CategoryPicker` no formulário e `ensureCategoryExists()` ao salvar.
 - **Módulo oculto:** `src/config/features.ts` (`FEATURE_PAYMENTS`, `FEATURE_SAVINGS`, ambos `false`). Não remova o código das telas ocultas.
 
