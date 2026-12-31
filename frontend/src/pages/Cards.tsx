@@ -1,19 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { useApi } from '../hooks/useApi';
-import { useToast } from '../components/ToastProvider';
 import { useConfirm } from '../components/ConfirmDialog';
+import { FormModal } from '../components/Modal';
+import { useModalFlow } from '../hooks/useModalFlow';
 import { Card, Installment } from '../types';
 import LoadingLogo from '../components/LoadingLogo';
 
 function Cards() {
   const api = useApi();
-  const toast = useToast();
-  const { confirm } = useConfirm();
+  const { confirmDelete } = useConfirm();
   const [loading, setLoading] = useState<boolean>(true);
   const [cards, setCards] = useState<Card[]>([]);
   const [installments, setInstallments] = useState<Installment[]>([]);
-  const [showCardModal, setShowCardModal] = useState<boolean>(false);
-  const [showInstallmentModal, setShowInstallmentModal] = useState<boolean>(false);
+  const cardModal = useModalFlow();
+  const installmentModal = useModalFlow();
   const [editingCard, setEditingCard] = useState<Card | null>(null);
   const [editingInstallment, setEditingInstallment] = useState<Installment | null>(null);
   const [cardFormData, setCardFormData] = useState({
@@ -74,7 +74,7 @@ function Cards() {
       dueDay: '',
       limit: '',
     });
-    setShowCardModal(true);
+    cardModal.open();
   };
 
   // Editar cartão
@@ -88,13 +88,12 @@ function Cards() {
       dueDay: card.dueDay.toString(),
       limit: card.limit.toString(),
     });
-    setShowCardModal(true);
+    cardModal.open();
   };
 
   // Salvar cartão
-  const handleSaveCard = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
+  const handleSaveCard = () =>
+    cardModal.submit(async () => {
       const data = {
         ...cardFormData,
         closingDay: parseInt(cardFormData.closingDay),
@@ -102,37 +101,18 @@ function Cards() {
         limit: parseFloat(cardFormData.limit),
       };
 
-      if (editingCard) {
-        await api.cards.update(editingCard.id, data);
-      } else {
-        await api.cards.create(data);
-      }
-
-      setShowCardModal(false);
+      if (editingCard) await api.cards.update(editingCard.id, data);
+      else await api.cards.create(data);
       loadCardsData();
-    } catch (err: any) {
-      toast.error('Erro ao salvar: ' + err.message);
-    }
-  };
+      return 'Salvo';
+    });
 
   // Excluir cartão
-  const handleDeleteCard = async (id: number) => {
-    const ok = await confirm({
-      title: 'Excluir cartão',
-      message: 'Tem certeza que deseja excluir este cartão?',
-      confirmLabel: 'Excluir',
-      danger: true,
-    });
-    if (!ok) return;
-
-    try {
-      await api.cards.delete(id);
+  const handleDeleteCard = (card: Card) =>
+    confirmDelete('Excluir cartão?', card.name, async () => {
+      await api.cards.delete(card.id);
       loadCardsData();
-      toast.success('Cartão excluído.');
-    } catch (err: any) {
-      toast.error('Erro ao excluir: ' + err.message);
-    }
-  };
+    });
 
   // Abrir modal de parcelamento
   const handleNewInstallment = () => {
@@ -144,7 +124,7 @@ function Cards() {
       firstPaymentDate: '',
       cardId: cards[0]?.id?.toString() || '',
     });
-    setShowInstallmentModal(true);
+    installmentModal.open();
   };
 
   // Editar parcelamento
@@ -157,13 +137,12 @@ function Cards() {
       firstPaymentDate: inst.firstPaymentDate,
       cardId: inst.cardId.toString(),
     });
-    setShowInstallmentModal(true);
+    installmentModal.open();
   };
 
   // Salvar parcelamento
-  const handleSaveInstallment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
+  const handleSaveInstallment = () =>
+    installmentModal.submit(async () => {
       const data = {
         ...installmentFormData,
         totalAmount: parseFloat(installmentFormData.totalAmount),
@@ -171,37 +150,18 @@ function Cards() {
         cardId: parseInt(installmentFormData.cardId),
       };
 
-      if (editingInstallment) {
-        await api.installments.update(editingInstallment.id, data);
-      } else {
-        await api.installments.create(data);
-      }
-
-      setShowInstallmentModal(false);
+      if (editingInstallment) await api.installments.update(editingInstallment.id, data);
+      else await api.installments.create(data);
       loadCardsData();
-    } catch (err: any) {
-      toast.error('Erro ao salvar: ' + err.message);
-    }
-  };
+      return 'Salvo';
+    });
 
   // Excluir parcelamento
-  const handleDeleteInstallment = async (id: number) => {
-    const ok = await confirm({
-      title: 'Excluir parcelamento',
-      message: 'Tem certeza que deseja excluir este parcelamento?',
-      confirmLabel: 'Excluir',
-      danger: true,
-    });
-    if (!ok) return;
-
-    try {
-      await api.installments.delete(id);
+  const handleDeleteInstallment = (inst: Installment) =>
+    confirmDelete('Excluir parcelamento?', inst.description, async () => {
+      await api.installments.delete(inst.id);
       loadCardsData();
-      toast.success('Parcelamento excluído.');
-    } catch (err: any) {
-      toast.error('Erro ao excluir: ' + err.message);
-    }
-  };
+    });
 
   // Calcular dias até o vencimento
   const getDaysUntilDue = (dueDay: number) => {
@@ -332,7 +292,7 @@ function Cards() {
                         <button className="btn btn-secondary btn-sm" onClick={() => handleEditCard(card)}>
                           ✏️ Editar
                         </button>
-                        <button className="btn btn-danger btn-sm" onClick={() => handleDeleteCard(card.id)}>
+                        <button className="btn btn-danger btn-sm" onClick={() => handleDeleteCard(card)}>
                           🗑️ Excluir
                         </button>
                       </div>
@@ -415,7 +375,7 @@ function Cards() {
                           </button>
                           <button
                             className="btn-icon"
-                            onClick={() => handleDeleteInstallment(inst.id)}
+                            onClick={() => handleDeleteInstallment(inst)}
                           >
                             🗑️
                           </button>
@@ -436,261 +396,211 @@ function Cards() {
       )}
 
       {/* Modal de Cartão */}
-      {showCardModal && (
-        <div className="modal-overlay" onClick={() => setShowCardModal(false)}>
-          <div className="modal-container" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-title">
-                {editingCard ? 'Editar Cartão' : 'Novo Cartão'}
-              </h3>
-              <button className="modal-close" onClick={() => setShowCardModal(false)}>
-                ×
-              </button>
-            </div>
+      <FormModal
+        {...cardModal.props}
+        title={editingCard ? 'Editar Cartão' : 'Novo Cartão'}
+        onSubmit={handleSaveCard}
+        submitLabel={editingCard ? 'Atualizar' : 'Salvar'}
+      >
+        <div className="form-group">
+          <label className="form-label">Nome do Cartão</label>
+          <input
+            className="form-input"
+            type="text"
+            value={cardFormData.name}
+            onChange={(e) =>
+              setCardFormData({ ...cardFormData, name: e.target.value })
+            }
+            required
+            placeholder="Ex: Nubank Ultravioleta"
+          />
+        </div>
 
-            <form onSubmit={handleSaveCard}>
-              <div className="modal-body">
-                <div className="form-group">
-                  <label className="form-label">Nome do Cartão</label>
-                  <input
-                    className="form-input"
-                    type="text"
-                    value={cardFormData.name}
-                    onChange={(e) =>
-                      setCardFormData({ ...cardFormData, name: e.target.value })
-                    }
-                    required
-                    placeholder="Ex: Nubank Ultravioleta"
-                  />
-                </div>
+        <div className="form-group">
+          <label className="form-label">Últimos 4 Dígitos (opcional)</label>
+          <input
+            className="form-input"
+            type="text"
+            maxLength={4}
+            value={cardFormData.lastFourDigits}
+            onChange={(e) =>
+              setCardFormData({ ...cardFormData, lastFourDigits: e.target.value })
+            }
+            placeholder="1234"
+          />
+        </div>
 
-                <div className="form-group">
-                  <label className="form-label">Últimos 4 Dígitos (opcional)</label>
-                  <input
-                    className="form-input"
-                    type="text"
-                    maxLength={4}
-                    value={cardFormData.lastFourDigits}
-                    onChange={(e) =>
-                      setCardFormData({ ...cardFormData, lastFourDigits: e.target.value })
-                    }
-                    placeholder="1234"
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Cor do Cartão</label>
-                  <div style={{ display: 'flex', gap: 'var(--spacing-sm)', flexWrap: 'wrap' }}>
-                    {cardColors.map((color) => (
-                      <button
-                        key={color}
-                        type="button"
-                        onClick={() => setCardFormData({ ...cardFormData, color })}
-                        style={{
-                          width: '40px',
-                          height: '40px',
-                          borderRadius: 'var(--radius-md)',
-                          background: color,
-                          border:
-                            cardFormData.color === color
-                              ? '3px solid var(--accent-primary)'
-                              : '3px solid transparent',
-                          cursor: 'pointer',
-                        }}
-                      />
-                    ))}
-                  </div>
-                </div>
-
-                <div className="form-row">
-                  <div className="form-group">
-                    <label className="form-label">Dia de Fechamento</label>
-                    <input
-                      className="form-input"
-                      type="number"
-                      min="1"
-                      max="31"
-                      value={cardFormData.closingDay}
-                      onChange={(e) =>
-                        setCardFormData({ ...cardFormData, closingDay: e.target.value })
-                      }
-                      required
-                      placeholder="1-31"
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Dia de Vencimento</label>
-                    <input
-                      className="form-input"
-                      type="number"
-                      min="1"
-                      max="31"
-                      value={cardFormData.dueDay}
-                      onChange={(e) =>
-                        setCardFormData({ ...cardFormData, dueDay: e.target.value })
-                      }
-                      required
-                      placeholder="1-31"
-                    />
-                  </div>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Limite de Crédito</label>
-                  <input
-                    className="form-input"
-                    type="number"
-                    step="0.01"
-                    value={cardFormData.limit}
-                    onChange={(e) =>
-                      setCardFormData({ ...cardFormData, limit: e.target.value })
-                    }
-                    required
-                    placeholder="0.00"
-                  />
-                </div>
-              </div>
-
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowCardModal(false)}
-                >
-                  Cancelar
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  {editingCard ? 'Atualizar' : 'Salvar'}
-                </button>
-              </div>
-            </form>
+        <div className="form-group">
+          <label className="form-label">Cor do Cartão</label>
+          <div style={{ display: 'flex', gap: 'var(--spacing-sm)', flexWrap: 'wrap' }}>
+            {cardColors.map((color) => (
+              <button
+                key={color}
+                type="button"
+                onClick={() => setCardFormData({ ...cardFormData, color })}
+                style={{
+                  width: '40px',
+                  height: '40px',
+                  borderRadius: 'var(--radius-md)',
+                  background: color,
+                  border:
+                    cardFormData.color === color
+                      ? '3px solid var(--accent-primary)'
+                      : '3px solid transparent',
+                  cursor: 'pointer',
+                }}
+              />
+            ))}
           </div>
         </div>
-      )}
+
+        <div className="form-row">
+          <div className="form-group">
+            <label className="form-label">Dia de Fechamento</label>
+            <input
+              className="form-input"
+              type="number"
+              min="1"
+              max="31"
+              value={cardFormData.closingDay}
+              onChange={(e) =>
+                setCardFormData({ ...cardFormData, closingDay: e.target.value })
+              }
+              required
+              placeholder="1-31"
+            />
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Dia de Vencimento</label>
+            <input
+              className="form-input"
+              type="number"
+              min="1"
+              max="31"
+              value={cardFormData.dueDay}
+              onChange={(e) =>
+                setCardFormData({ ...cardFormData, dueDay: e.target.value })
+              }
+              required
+              placeholder="1-31"
+            />
+          </div>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Limite de Crédito</label>
+          <input
+            className="form-input"
+            type="number"
+            step="0.01"
+            value={cardFormData.limit}
+            onChange={(e) =>
+              setCardFormData({ ...cardFormData, limit: e.target.value })
+            }
+            required
+            placeholder="0.00"
+          />
+        </div>
+      </FormModal>
 
       {/* Modal de Parcelamento */}
-      {showInstallmentModal && (
-        <div className="modal-overlay" onClick={() => setShowInstallmentModal(false)}>
-          <div className="modal-container" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-title">
-                {editingInstallment ? 'Editar Parcelamento' : 'Novo Parcelamento'}
-              </h3>
-              <button className="modal-close" onClick={() => setShowInstallmentModal(false)}>
-                ×
-              </button>
-            </div>
+      <FormModal
+        {...installmentModal.props}
+        title={editingInstallment ? 'Editar Parcelamento' : 'Novo Parcelamento'}
+        onSubmit={handleSaveInstallment}
+        submitLabel={editingInstallment ? 'Atualizar' : 'Salvar'}
+      >
+        <div className="form-group">
+          <label className="form-label">Descrição</label>
+          <input
+            className="form-input"
+            type="text"
+            value={installmentFormData.description}
+            onChange={(e) =>
+              setInstallmentFormData({ ...installmentFormData, description: e.target.value })
+            }
+            required
+            placeholder="Ex: MacBook Pro, iPhone 15..."
+          />
+        </div>
 
-            <form onSubmit={handleSaveInstallment}>
-              <div className="modal-body">
-                <div className="form-group">
-                  <label className="form-label">Descrição</label>
-                  <input
-                    className="form-input"
-                    type="text"
-                    value={installmentFormData.description}
-                    onChange={(e) =>
-                      setInstallmentFormData({ ...installmentFormData, description: e.target.value })
-                    }
-                    required
-                    placeholder="Ex: MacBook Pro, iPhone 15..."
-                  />
-                </div>
+        <div className="form-row">
+          <div className="form-group">
+            <label className="form-label">Valor Total</label>
+            <input
+              className="form-input"
+              type="number"
+              step="0.01"
+              value={installmentFormData.totalAmount}
+              onChange={(e) =>
+                setInstallmentFormData({
+                  ...installmentFormData,
+                  totalAmount: e.target.value,
+                })
+              }
+              required
+              placeholder="0.00"
+            />
+          </div>
 
-                <div className="form-row">
-                  <div className="form-group">
-                    <label className="form-label">Valor Total</label>
-                    <input
-                      className="form-input"
-                      type="number"
-                      step="0.01"
-                      value={installmentFormData.totalAmount}
-                      onChange={(e) =>
-                        setInstallmentFormData({
-                          ...installmentFormData,
-                          totalAmount: e.target.value,
-                        })
-                      }
-                      required
-                      placeholder="0.00"
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Número de Parcelas</label>
-                    <input
-                      className="form-input"
-                      type="number"
-                      min="2"
-                      max="48"
-                      value={installmentFormData.totalInstallments}
-                      onChange={(e) =>
-                        setInstallmentFormData({
-                          ...installmentFormData,
-                          totalInstallments: e.target.value,
-                        })
-                      }
-                      required
-                      placeholder="12"
-                    />
-                  </div>
-                </div>
-
-                <div className="form-row">
-                  <div className="form-group">
-                    <label className="form-label">Data da 1ª Parcela</label>
-                    <input
-                      className="form-input"
-                      type="date"
-                      value={installmentFormData.firstPaymentDate}
-                      onChange={(e) =>
-                        setInstallmentFormData({
-                          ...installmentFormData,
-                          firstPaymentDate: e.target.value,
-                        })
-                      }
-                      required
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Cartão</label>
-                    <select
-                      className="form-select"
-                      value={installmentFormData.cardId}
-                      onChange={(e) =>
-                        setInstallmentFormData({ ...installmentFormData, cardId: e.target.value })
-                      }
-                      required
-                    >
-                      <option value="">Selecione</option>
-                      {cards.map((card) => (
-                        <option key={card.id} value={card.id}>
-                          {card.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowInstallmentModal(false)}
-                >
-                  Cancelar
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  {editingInstallment ? 'Atualizar' : 'Salvar'}
-                </button>
-              </div>
-            </form>
+          <div className="form-group">
+            <label className="form-label">Número de Parcelas</label>
+            <input
+              className="form-input"
+              type="number"
+              min="2"
+              max="48"
+              value={installmentFormData.totalInstallments}
+              onChange={(e) =>
+                setInstallmentFormData({
+                  ...installmentFormData,
+                  totalInstallments: e.target.value,
+                })
+              }
+              required
+              placeholder="12"
+            />
           </div>
         </div>
-      )}
+
+        <div className="form-row">
+          <div className="form-group">
+            <label className="form-label">Data da 1ª Parcela</label>
+            <input
+              className="form-input"
+              type="date"
+              value={installmentFormData.firstPaymentDate}
+              onChange={(e) =>
+                setInstallmentFormData({
+                  ...installmentFormData,
+                  firstPaymentDate: e.target.value,
+                })
+              }
+              required
+            />
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Cartão</label>
+            <select
+              className="form-select"
+              value={installmentFormData.cardId}
+              onChange={(e) =>
+                setInstallmentFormData({ ...installmentFormData, cardId: e.target.value })
+              }
+              required
+            >
+              <option value="">Selecione</option>
+              {cards.map((card) => (
+                <option key={card.id} value={card.id}>
+                  {card.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </FormModal>
     </div>
   );
 }

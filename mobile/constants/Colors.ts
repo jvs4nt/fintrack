@@ -15,6 +15,8 @@ const layout = {
   radiusMd: 8,
   radiusLg: 12,
   radiusXl: 16,
+  /** Cantos de todos os modais. */
+  radiusModal: 24,
 } as const;
 
 export interface AppTheme {
@@ -51,6 +53,7 @@ export interface AppTheme {
   radiusMd: number;
   radiusLg: number;
   radiusXl: number;
+  radiusModal: number;
 }
 
 export const darkTheme: AppTheme = {

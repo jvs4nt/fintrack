@@ -9,13 +9,14 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SheetModal } from '@/components/SheetModal';
+import { FormModal } from '@/components/modal/FormModal';
 import { TabScreenTransition } from '@/components/TabScreenTransition';
 import { createThemedStyles, useTheme } from '@/src/theme/ThemeContext';
 import { FontFamily } from '@/constants/Typography';
 import { formatAmountInput, parseAmountInput } from '@/src/lib/amount';
 import { api } from '@/src/lib/api';
-import { confirmDestructive, toastMessage } from '@/src/utils/alerts';
+import { useModalFlow } from '@/src/hooks/useModalFlow';
+import { confirmDelete } from '@/src/utils/alerts';
 import type { Saving } from '@/src/types';
 
 const SAVING_TYPES: Record<string, { label: string; color: string }> = {
@@ -42,8 +43,8 @@ export default function SavingsScreen() {
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [savings, setSavings] = useState<SavingWithHistory[]>([]);
-  const [showCreate, setShowCreate] = useState(false);
-  const [showUpdate, setShowUpdate] = useState(false);
+  const createModal = useModalFlow();
+  const updateModal = useModalFlow();
   const [selected, setSelected] = useState<SavingWithHistory | null>(null);
   const [form, setForm] = useState({ name: '', institution: '', type: 'poupanca', amount: '' });
   const [updateAmount, setUpdateAmount] = useState('');
@@ -70,42 +71,34 @@ export default function SavingsScreen() {
     return acc;
   }, {});
 
-  async function handleCreate() {
-    try {
+  function handleCreate() {
+    void createModal.submit(async () => {
       await api.savings.create({
         name: form.name,
         institution: form.institution,
         type: form.type,
         amount: parseAmountInput(form.amount),
       });
-      setShowCreate(false);
       setForm({ name: '', institution: '', type: 'poupanca', amount: '' });
-      load();
-    } catch (e) {
-      toastMessage('Erro', e instanceof Error ? e.message : '');
-    }
+      void load();
+      return 'Salvo';
+    });
   }
 
-  async function handleUpdateAmount() {
+  function handleUpdateAmount() {
     if (!selected) return;
-    try {
+    void updateModal.submit(async () => {
       await api.savings.updateAmount(selected.id, parseAmountInput(updateAmount));
-      setShowUpdate(false);
-      load();
-    } catch (e) {
-      toastMessage('Erro', e instanceof Error ? e.message : '');
-    }
+      void load();
+      return 'Salvo';
+    });
   }
 
-  async function handleDelete(id: number) {
-    const ok = await confirmDestructive('Excluir reserva', 'Tem certeza?');
-    if (!ok) return;
-    try {
-      await api.savings.delete(id);
-      load();
-    } catch (e) {
-      toastMessage('Erro', e instanceof Error ? e.message : '');
-    }
+  function handleDelete(saving: SavingWithHistory) {
+    confirmDelete('Excluir reserva?', saving.name, async () => {
+      await api.savings.delete(saving.id);
+      void load();
+    });
   }
 
   const entries = Object.entries(distribution).filter(([, v]) => v > 0);
@@ -127,7 +120,7 @@ export default function SavingsScreen() {
         <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
           <View style={styles.rowBetween}>
             <Text style={styles.h2}>Minhas reservas</Text>
-            <Pressable style={styles.btnSm} onPress={() => setShowCreate(true)}>
+            <Pressable style={styles.btnSm} onPress={() => createModal.open()}>
               <Text style={styles.btnSmText}>+ Nova</Text>
             </Pressable>
           </View>
@@ -142,10 +135,10 @@ export default function SavingsScreen() {
                     <Text style={[styles.typeLabel, { color: ti.color }]}>{ti.label}</Text>
                   </View>
                   <View style={{ flexDirection: 'row', gap: 12 }}>
-                    <Pressable onPress={() => { setSelected(s); setUpdateAmount(formatAmountInput(s.amount)); setShowUpdate(true); }}>
+                    <Pressable onPress={() => { setSelected(s); setUpdateAmount(formatAmountInput(s.amount)); updateModal.open(); }}>
                       <Text style={styles.link}>Valor</Text>
                     </Pressable>
-                    <Pressable onPress={() => handleDelete(s.id)}>
+                    <Pressable onPress={() => handleDelete(s)}>
                       <Text style={[styles.link, { color: theme.accentDanger }]}>Excluir</Text>
                     </Pressable>
                   </View>
@@ -191,20 +184,7 @@ export default function SavingsScreen() {
         </ScrollView>
       )}
 
-      <SheetModal
-        visible={showCreate}
-        title="Nova reserva"
-        onClose={() => setShowCreate(false)}
-        footer={
-          <>
-            <Pressable style={styles.btnGhost} onPress={() => setShowCreate(false)}>
-              <Text style={styles.muted}>Cancelar</Text>
-            </Pressable>
-            <Pressable style={styles.btnSm} onPress={handleCreate}>
-              <Text style={styles.btnSmText}>Salvar</Text>
-            </Pressable>
-          </>
-        }>
+      <FormModal {...createModal.props} title="Nova reserva" onSubmit={handleCreate}>
         <Text style={styles.label}>Nome</Text>
         <TextInput style={styles.input} value={form.name} onChangeText={(t) => setForm({ ...form, name: t })} />
         <Text style={styles.label}>Instituição</Text>
@@ -222,22 +202,9 @@ export default function SavingsScreen() {
         </ScrollView>
         <Text style={styles.label}>Valor inicial</Text>
         <TextInput style={styles.input} keyboardType="decimal-pad" value={form.amount} onChangeText={(t) => setForm({ ...form, amount: t })} />
-      </SheetModal>
+      </FormModal>
 
-      <SheetModal
-        visible={showUpdate}
-        title={selected ? `Atualizar · ${selected.name}` : ''}
-        onClose={() => setShowUpdate(false)}
-        footer={
-          <>
-            <Pressable style={styles.btnGhost} onPress={() => setShowUpdate(false)}>
-              <Text style={styles.muted}>Cancelar</Text>
-            </Pressable>
-            <Pressable style={styles.btnSm} onPress={handleUpdateAmount}>
-              <Text style={styles.btnSmText}>Atualizar</Text>
-            </Pressable>
-          </>
-        }>
+      <FormModal {...updateModal.props} title={selected ? `Atualizar · ${selected.name}` : ''} onSubmit={handleUpdateAmount}>
         {selected ? (
           <>
             <Text style={styles.label}>Valor atual</Text>
@@ -247,7 +214,7 @@ export default function SavingsScreen() {
             <Text style={styles.hint}>Registrado no histórico.</Text>
           </>
         ) : null}
-      </SheetModal>
+      </FormModal>
     </View>
     </TabScreenTransition>
   );
@@ -322,7 +289,5 @@ const useStyles = createThemedStyles((theme) =>
     bigAmt: { fontFamily: FontFamily.displayBold, fontSize: 24, color: theme.accentPrimary, marginBottom: theme.spacingMd },
     hint: { fontFamily: FontFamily.ui, fontSize: 12, color: theme.textMuted, marginTop: 8 },
     link: { fontFamily: FontFamily.ui, fontSize: 14, color: theme.accentPrimary },
-    btnGhost: { paddingHorizontal: theme.spacingLg, paddingVertical: theme.spacingMd },
-    muted: { fontFamily: FontFamily.ui, color: theme.textMuted },
   })
 );

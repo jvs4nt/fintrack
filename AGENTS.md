@@ -15,7 +15,7 @@ O Supabase é usado **só para autenticação**; os dados ficam no Neon. O `READ
 
 - UI e mensagens em português; identificadores no código em inglês.
 - HTTP só pelos clientes: `frontend/src/hooks/useApi.ts` e `mobile/src/lib/api.ts`.
-- Não há pacote compartilhado: web e mobile têm **cópias** de `types.ts`, `yearMonth.ts`, `ensureCategory.ts`, `useCountUp.ts` e `features.ts`. Mudou um, avalie o outro.
+- Não há pacote compartilhado: web e mobile têm **cópias** de `types.ts`, `yearMonth.ts`, `ensureCategory.ts`, `useCountUp.ts`, `useModalFlow.ts` e `features.ts`. Mudou um, avalie o outro.
 - Mudança de contrato: rota → os dois clientes → os dois `types.ts` → `spec/backend/API.md` e `frontend/src/data/apiReference.ts`, na mesma tarefa.
 - O APK instalado não se atualiza sozinho: a API precisa continuar compatível com versões antigas do app.
 - Toda query do backend filtra por `userId`.

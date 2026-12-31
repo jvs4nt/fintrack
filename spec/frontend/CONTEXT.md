@@ -16,7 +16,7 @@ frontend/src/
 ├── App.css
 ├── types.ts
 ├── hooks/useApi.ts       # HTTP + Bearer JWT
-├── components/           # Toast, Confirm
+├── components/           # Modal, Toast, Confirm
 └── pages/
     ├── Login.tsx
     ├── Dashboard.tsx
@@ -106,7 +106,7 @@ const [error, setError] = useState<string | null>(null);
 // loading → .loading | error → .error-message
 ```
 
-Modais: estado `showModal`, `formData`, `editingEntry`; classes `.modal-overlay`, `.modal`.
+Modais: `const flow = useModalFlow()` + `<FormModal {...flow.props}>` ([`Modal.tsx`](../frontend/src/components/Modal.tsx), `<dialog>` nativo); estado do formulário em `formData`, `editingEntry`.
 
 ## Agente (`Agent.tsx`)
 

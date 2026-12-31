@@ -1,121 +1,107 @@
-import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { useModalFlow, type ModalSuccess } from '../hooks/useModalFlow';
+import { Modal, ModalError, ModalHeader } from './Modal';
 
-export interface ConfirmOptions {
-  title: string;
-  message: string;
-  confirmLabel?: string;
-  cancelLabel?: string;
-  danger?: boolean;
-}
+type Action = () => Promise<ModalSuccess | string>;
 
-export interface ChoiceOption {
-  id: string;
+export interface DialogOption {
   label: string;
+  /** Sem ação, a opção só fecha o diálogo. */
+  action?: Action;
 }
 
-export interface ChoiceDialogOptions {
-  title: string;
-  message: string;
-  choices: ChoiceOption[];
-  cancelLabel?: string;
-}
+type DialogRequest =
+  | { kind: 'confirm'; title: string; message: string; confirmLabel: string; action: Action }
+  | { kind: 'choice'; title: string; message: string; options: DialogOption[] };
 
 interface ConfirmContextValue {
-  confirm: (options: ConfirmOptions) => Promise<boolean>;
-  choose: (options: ChoiceDialogOptions) => Promise<string | null>;
+  /** Pergunta, executa a exclusão no próprio diálogo e termina em "Excluído" (ou mostra o erro ali). */
+  confirmDelete: (title: string, itemName: string, action: () => Promise<unknown>) => void;
+  chooseAction: (title: string, message: string, options: DialogOption[]) => void;
 }
 
 const ConfirmContext = createContext<ConfirmContextValue | null>(null);
 
-type DialogState =
-  | { kind: 'confirm'; options: ConfirmOptions }
-  | { kind: 'choice'; options: ChoiceDialogOptions }
-  | null;
-
 export function ConfirmProvider({ children }: { children: React.ReactNode }) {
-  const [dialog, setDialog] = useState<DialogState>(null);
-  const resolveRef = useRef<((value: boolean | string | null) => void) | null>(null);
+  const { props, open, close, submit } = useModalFlow();
+  const [request, setRequest] = useState<DialogRequest | null>(null);
 
-  const close = useCallback((value: boolean | string | null) => {
-    setDialog(null);
-    resolveRef.current?.(value);
-    resolveRef.current = null;
-  }, []);
+  const present = useCallback(
+    (next: DialogRequest) => {
+      setRequest(next);
+      open();
+    },
+    [open]
+  );
 
-  const confirm = useCallback((options: ConfirmOptions) => {
-    return new Promise<boolean>((resolve) => {
-      resolveRef.current = resolve as (value: boolean | string | null) => void;
-      setDialog({ kind: 'confirm', options });
-    });
-  }, []);
-
-  const choose = useCallback((options: ChoiceDialogOptions) => {
-    return new Promise<string | null>((resolve) => {
-      resolveRef.current = resolve as (value: boolean | string | null) => void;
-      setDialog({ kind: 'choice', options });
-    });
-  }, []);
-
-  const handleOverlayClick = () => {
-    close(dialog?.kind === 'confirm' ? false : null);
-  };
-
-  const handleCancel = () => {
-    close(dialog?.kind === 'confirm' ? false : null);
-  };
+  const value = useMemo<ConfirmContextValue>(
+    () => ({
+      confirmDelete: (title, itemName, action) =>
+        present({
+          kind: 'confirm',
+          title,
+          message: `“${itemName}” será excluído. Essa ação não pode ser desfeita.`,
+          confirmLabel: 'Excluir',
+          action: async () => {
+            await action();
+            return 'Excluído';
+          },
+        }),
+      chooseAction: (title, message, options) => present({ kind: 'choice', title, message, options }),
+    }),
+    [present]
+  );
 
   return (
-    <ConfirmContext.Provider value={{ confirm, choose }}>
+    <ConfirmContext.Provider value={value}>
       {children}
-      {dialog && (
-        <div className="modal-overlay" onClick={handleOverlayClick}>
-          <div className="modal-container confirm-dialog" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-title">{dialog.options.title}</h3>
-              <button type="button" className="modal-close" onClick={handleCancel} aria-label="Fechar">
-                ✕
-              </button>
-            </div>
+      <Modal
+        visible={props.visible}
+        title={request?.title ?? ''}
+        success={props.success}
+        onClose={props.onClose}
+        onClosed={props.onClosed}
+      >
+        {request && (
+          <>
+            <ModalHeader title={request.title} onClose={close} />
             <div className="modal-body">
-              <p className="confirm-message">{dialog.options.message}</p>
-              {dialog.kind === 'choice' && (
+              <p className="confirm-message">{request.message}</p>
+              {request.kind === 'choice' && (
                 <div className="confirm-choices">
-                  {dialog.options.choices.map((choice) => (
+                  {request.options.map(({ label, action }) => (
                     <button
-                      key={choice.id}
+                      key={label}
                       type="button"
                       className="btn btn-secondary confirm-choice-btn"
-                      onClick={() => close(choice.id)}
+                      disabled={props.saving}
+                      onClick={() => (action ? void submit(action) : close())}
                     >
-                      {choice.label}
+                      {label}
                     </button>
                   ))}
                 </div>
               )}
             </div>
+            <ModalError message={props.error} />
             <div className="modal-footer">
-              {dialog.kind === 'confirm' ? (
-                <>
-                  <button type="button" className="btn btn-secondary" onClick={handleCancel}>
-                    {dialog.options.cancelLabel ?? 'Cancelar'}
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn ${dialog.options.danger ? 'btn-danger' : 'btn-primary'}`}
-                    onClick={() => close(true)}
-                  >
-                    {dialog.options.confirmLabel ?? 'Confirmar'}
-                  </button>
-                </>
-              ) : (
-                <button type="button" className="btn btn-secondary" onClick={handleCancel}>
-                  {dialog.options.cancelLabel ?? 'Cancelar'}
+              <button type="button" className="btn btn-secondary" onClick={close}>
+                Cancelar
+              </button>
+              {request.kind === 'confirm' && (
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={props.saving}
+                  onClick={() => void submit(request.action)}
+                >
+                  {props.saving ? 'Excluindo…' : request.confirmLabel}
                 </button>
               )}
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
     </ConfirmContext.Provider>
   );
 }

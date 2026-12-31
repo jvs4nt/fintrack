@@ -24,6 +24,6 @@ Baseline na mesma data: `tsc --noEmit` sem erros e `expo export --platform andro
 
 ## A conferir em aparelho
 
-- `SheetModal` não trata o teclado: campos no fim do formulário podem ficar cobertos.
+- Teclado nos formulários: `AppModal` usa `KeyboardAvoidingView`; conferir no Android se o último campo e os botões ficam visíveis.
 - HTTP em claro no APK, dado o item 7.
 - Tempo de abertura com o cache local: medido só no navegador, com latência simulada.

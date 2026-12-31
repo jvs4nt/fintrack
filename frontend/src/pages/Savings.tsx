@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useApi } from '../hooks/useApi';
-import { useToast } from '../components/ToastProvider';
 import { useConfirm } from '../components/ConfirmDialog';
+import { FormModal } from '../components/Modal';
+import { useModalFlow } from '../hooks/useModalFlow';
 import { Saving } from '../types';
 import LoadingLogo from '../components/LoadingLogo';
 
@@ -19,12 +20,11 @@ const savingTypes: Record<string, { label: string; color: string }> = {
 // Página de Reservas e Investimentos
 function Savings() {
   const api = useApi();
-  const toast = useToast();
-  const { confirm } = useConfirm();
+  const { confirmDelete } = useConfirm();
   const [loading, setLoading] = useState<boolean>(true);
   const [savings, setSavings] = useState<Saving[]>([]);
-  const [showModal, setShowModal] = useState<boolean>(false);
-  const [showUpdateModal, setShowUpdateModal] = useState<boolean>(false);
+  const createModal = useModalFlow();
+  const updateModal = useModalFlow();
   const [selectedSaving, setSelectedSaving] = useState<Saving | null>(null);
   const [formData, setFormData] = useState({
     name: '',
@@ -59,61 +59,43 @@ function Savings() {
       type: 'poupanca',
       amount: '',
     });
-    setShowModal(true);
+    createModal.open();
   };
 
   // Salvar reserva
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
+  const handleSave = () =>
+    createModal.submit(async () => {
       await api.savings.create({
         ...formData,
         amount: parseFloat(formData.amount),
       });
-      setShowModal(false);
       loadSavingsData();
-    } catch (err: any) {
-      toast.error('Erro ao salvar: ' + err.message);
-    }
-  };
+      return 'Salvo';
+    });
 
   // Abrir modal de atualização de valor
   const handleUpdateAmount = (saving: Saving) => {
     setSelectedSaving(saving);
     setUpdateAmount(saving.amount.toString());
-    setShowUpdateModal(true);
+    updateModal.open();
   };
 
   // Confirmar atualização de valor
-  const handleConfirmUpdate = async () => {
+  const handleConfirmUpdate = () => {
     if (!selectedSaving) return;
-    try {
+    updateModal.submit(async () => {
       await api.savings.updateAmount(selectedSaving.id, parseFloat(updateAmount));
-      setShowUpdateModal(false);
       loadSavingsData();
-    } catch (err: any) {
-      toast.error('Erro ao atualizar: ' + err.message);
-    }
+      return 'Salvo';
+    });
   };
 
   // Excluir reserva
-  const handleDelete = async (id: number) => {
-    const ok = await confirm({
-      title: 'Excluir reserva',
-      message: 'Tem certeza que deseja excluir esta reserva?',
-      confirmLabel: 'Excluir',
-      danger: true,
-    });
-    if (!ok) return;
-
-    try {
-      await api.savings.delete(id);
+  const handleDelete = (saving: Saving) =>
+    confirmDelete('Excluir reserva?', saving.name, async () => {
+      await api.savings.delete(saving.id);
       loadSavingsData();
-      toast.success('Reserva excluída.');
-    } catch (err: any) {
-      toast.error('Erro ao excluir: ' + err.message);
-    }
-  };
+    });
 
   // Formatador de moeda
   const formatCurrency = (value: number) => {
@@ -203,7 +185,7 @@ function Savings() {
                           </button>
                           <button
                             className="btn-icon"
-                            onClick={() => handleDelete(saving.id)}
+                            onClick={() => handleDelete(saving)}
                             title="Excluir"
                           >
                             🗑️
@@ -300,162 +282,111 @@ function Savings() {
       )}
 
       {/* Modal de Nova Reserva */}
-      {showModal && (
-        <div className="modal-overlay" onClick={() => setShowModal(false)}>
-          <div className="modal-container" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-title">Nova Reserva</h3>
-              <button className="modal-close" onClick={() => setShowModal(false)}>
-                ×
-              </button>
-            </div>
-
-            <form onSubmit={handleSave}>
-              <div className="modal-body">
-                <div className="form-group">
-                  <label className="form-label">Nome</label>
-                  <input
-                    className="form-input"
-                    type="text"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    required
-                    placeholder="Ex: Reserva de Emergência"
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Instituição</label>
-                  <input
-                    className="form-input"
-                    type="text"
-                    value={formData.institution}
-                    onChange={(e) =>
-                      setFormData({ ...formData, institution: e.target.value })
-                    }
-                    placeholder="Ex: Nubank, XP, Banco do Brasil"
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Tipo</label>
-                  <select
-                    className="form-select"
-                    value={formData.type}
-                    onChange={(e) => setFormData({ ...formData, type: e.target.value })}
-                    required
-                  >
-                    {Object.entries(savingTypes).map(([key, value]) => (
-                      <option key={key} value={key}>
-                        {value.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Valor Inicial</label>
-                  <input
-                    className="form-input"
-                    type="number"
-                    step="0.01"
-                    value={formData.amount}
-                    onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
-                    required
-                    placeholder="0.00"
-                  />
-                </div>
-              </div>
-
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowModal(false)}
-                >
-                  Cancelar
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  Salvar
-                </button>
-              </div>
-            </form>
-          </div>
+      <FormModal
+        {...createModal.props}
+        title="Nova Reserva"
+        onSubmit={handleSave}
+        submitLabel="Salvar"
+      >
+        <div className="form-group">
+          <label className="form-label">Nome</label>
+          <input
+            className="form-input"
+            type="text"
+            value={formData.name}
+            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+            required
+            placeholder="Ex: Reserva de Emergência"
+          />
         </div>
-      )}
+
+        <div className="form-group">
+          <label className="form-label">Instituição</label>
+          <input
+            className="form-input"
+            type="text"
+            value={formData.institution}
+            onChange={(e) =>
+              setFormData({ ...formData, institution: e.target.value })
+            }
+            placeholder="Ex: Nubank, XP, Banco do Brasil"
+          />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Tipo</label>
+          <select
+            className="form-select"
+            value={formData.type}
+            onChange={(e) => setFormData({ ...formData, type: e.target.value })}
+            required
+          >
+            {Object.entries(savingTypes).map(([key, value]) => (
+              <option key={key} value={key}>
+                {value.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Valor Inicial</label>
+          <input
+            className="form-input"
+            type="number"
+            step="0.01"
+            value={formData.amount}
+            onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
+            required
+            placeholder="0.00"
+          />
+        </div>
+      </FormModal>
 
       {/* Modal de Atualização de Valor */}
-      {showUpdateModal && selectedSaving && (
-        <div className="modal-overlay" onClick={() => setShowUpdateModal(false)}>
-          <div className="modal-container" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-title">
-                Atualizar Valor - {selectedSaving.name}
-              </h3>
-              <button className="modal-close" onClick={() => setShowUpdateModal(false)}>
-                ×
-              </button>
-            </div>
-
-            <div className="modal-body">
-              <div className="form-group">
-                <label className="form-label">Valor Atual</label>
-                <div
-                  style={{
-                    fontSize: '1.5rem',
-                    fontFamily: 'var(--font-display)',
-                    color: 'var(--accent-primary)',
-                    marginBottom: 'var(--spacing-md)',
-                  }}
-                >
-                  {formatCurrency(selectedSaving.amount)}
-                </div>
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Novo Valor</label>
-                <input
-                  className="form-input"
-                  type="number"
-                  step="0.01"
-                  value={updateAmount}
-                  onChange={(e) => setUpdateAmount(e.target.value)}
-                  required
-                  placeholder="0.00"
-                  autoFocus
-                />
-              </div>
-
-              <p
-                style={{
-                  fontSize: '0.85rem',
-                  color: 'var(--text-secondary)',
-                  marginTop: 'var(--spacing-md)',
-                }}
-              >
-                Esta atualização será registrada no histórico.
-              </p>
-            </div>
-
-            <div className="modal-footer">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setShowUpdateModal(false)}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleConfirmUpdate}
-              >
-                Atualizar
-              </button>
-            </div>
+      <FormModal
+        {...updateModal.props}
+        title={`Atualizar Valor - ${selectedSaving?.name ?? ''}`}
+        onSubmit={handleConfirmUpdate}
+        submitLabel="Atualizar"
+      >
+        <div className="form-group">
+          <label className="form-label">Valor Atual</label>
+          <div
+            style={{
+              fontSize: '1.5rem',
+              fontFamily: 'var(--font-display)',
+              color: 'var(--accent-primary)',
+              marginBottom: 'var(--spacing-md)',
+            }}
+          >
+            {formatCurrency(selectedSaving?.amount ?? 0)}
           </div>
         </div>
-      )}
+
+        <div className="form-group">
+          <label className="form-label">Novo Valor</label>
+          <input
+            className="form-input"
+            type="number"
+            step="0.01"
+            value={updateAmount}
+            onChange={(e) => setUpdateAmount(e.target.value)}
+            required
+            placeholder="0.00"
+          />
+        </div>
+
+        <p
+          style={{
+            fontSize: '0.85rem',
+            color: 'var(--text-secondary)',
+            marginTop: 'var(--spacing-md)',
+          }}
+        >
+          Esta atualização será registrada no histórico.
+        </p>
+      </FormModal>
     </div>
   );
 }

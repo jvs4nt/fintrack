@@ -22,8 +22,9 @@
 - **Sem biblioteca de estado global** — cada página gerencia loading/error/data
 - API via hook `useApi()` em `hooks/useApi.ts` — não chamar `fetch` direto nas páginas
 - Tipos em `frontend/src/types.ts` — manter sincronizado com respostas reais da API
-- Confirmação: `useConfirm()` de `components/ConfirmDialog.tsx` (inclui `choose()` para múltiplas opções)
-- Feedback: `useToast()` de `components/ToastProvider.tsx` — não usar `alert()` / `window.confirm`
+- Modal: `FormModal` de `components/Modal.tsx` com `useModalFlow()`; sucesso (check verde + “Salvo”) e erro aparecem no próprio modal
+- Confirmação: `useConfirm()` de `components/ConfirmDialog.tsx` (`confirmDelete()` e `chooseAction()`, que executam a ação no diálogo)
+- Feedback fora de modal: `useToast()` de `components/ToastProvider.tsx` — não usar `alert()` / `window.confirm`
 - Erros de carregamento: mensagem inline `.error-message`
 
 ## CSS

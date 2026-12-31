@@ -42,7 +42,7 @@
 ## Fixed
 
 - Props: `selectedYear`, `selectedMonth` (mês de planejamento para propagate)
-- Categorias: combobox no modal; após editar fixo, diálogo `choose()` para propagar lançamentos
+- Categorias: combobox no modal; após editar fixo, diálogo `chooseAction()` para propagar lançamentos
 
 ## Cards (UI oculta)
 
@@ -108,6 +108,6 @@
 
 ## Acessibilidade / UX existente
 
-- `confirm()` antes de deletes
+- `confirmDelete()` nos deletes
 - `alert()` em erros de settings
 - Loading textual "Carregando..." / "Iniciando FinTrack..."

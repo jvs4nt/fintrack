@@ -14,7 +14,7 @@ import {
 import { DMMono_400Regular, DMMono_500Medium } from '@expo-google-fonts/dm-mono';
 
 import { AuthProvider } from '@/src/context/AuthContext';
-import { ConfirmProvider } from '@/src/context/ConfirmContext';
+import { DialogProvider } from '@/src/context/DialogContext';
 import { useAndroidNavigationBar } from '@/src/hooks/useAndroidNavigationBar';
 import { AppThemeProvider, useAppTheme } from '@/src/theme/ThemeContext';
 
@@ -75,7 +75,7 @@ function RootNavigator() {
 
   return (
     <AuthProvider>
-      <ConfirmProvider>
+      <DialogProvider>
         <ThemeProvider value={navigationTheme}>
           <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
           <Stack
@@ -106,7 +106,7 @@ function RootNavigator() {
             />
           </Stack>
         </ThemeProvider>
-      </ConfirmProvider>
+      </DialogProvider>
     </AuthProvider>
   );
 }
