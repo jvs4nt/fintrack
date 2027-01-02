@@ -10,6 +10,7 @@ import { useAuth } from './context/AuthContext';
 // Importar páginas
 import Login from './pages/Login';
 import LoadingLogo from './components/LoadingLogo';
+import TelegramCard from './components/TelegramCard';
 import logo from './assets/fintrack-logo.png';
 import Dashboard from './pages/Dashboard';
 import Months from './pages/Months';
@@ -205,6 +206,7 @@ function App() {
                 ))}
               </div>
             </div>
+            <TelegramCard />
             <div className="card" style={{ maxWidth: '400px', marginTop: 'var(--spacing-lg)' }}>
               <h2 style={{ fontSize: '1rem', marginBottom: 'var(--spacing-md)' }}>Conta</h2>
               <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: 'var(--spacing-md)' }}>

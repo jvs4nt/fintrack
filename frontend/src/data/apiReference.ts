@@ -560,6 +560,36 @@ export const API_SECTIONS: ApiSection[] = [
     ],
   },
   {
+    id: 'telegram',
+    title: 'Telegram',
+    prefix: '/api/telegram',
+    endpoints: [
+      {
+        method: 'GET',
+        path: '/api/telegram',
+        auth: true,
+        summary: 'Situação da conexão com o bot.',
+        response: `{ "available": boolean, "connected": boolean }`,
+        notes: '`available` é false se o bot estiver desligado ou a conta não for a do dono.',
+      },
+      {
+        method: 'POST',
+        path: '/api/telegram/link',
+        auth: true,
+        summary: 'Gera o link de uso único que conecta o chat.',
+        response: `{ "url": string, "expiresAt": string }  // 201`,
+        notes: 'Vale 10 minutos; gerar outro invalida o anterior. 403 se o bot não estiver disponível.',
+      },
+      {
+        method: 'DELETE',
+        path: '/api/telegram',
+        auth: true,
+        summary: 'Desconecta o Telegram.',
+        response: '204',
+      },
+    ],
+  },
+  {
     id: 'agent',
     title: 'Agent',
     prefix: '/api/agent',

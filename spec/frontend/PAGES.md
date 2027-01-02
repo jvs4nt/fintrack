@@ -71,6 +71,7 @@
 ## Settings (App.tsx)
 
 - Input número 1–31 para `payday`
+- Seção **Telegram** (`TelegramCard.tsx`): conectar por QR code (ou link, no mesmo aparelho) e desconectar; some se `available` for false
 - Seção **Conta** com e-mail logado e botão **Sair**
 
 ## Login

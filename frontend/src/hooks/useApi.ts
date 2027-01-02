@@ -9,6 +9,8 @@ import {
   Saving,
   DashboardSummary,
   Settings,
+  TelegramLinkResponse,
+  TelegramStatus,
   AgentChatResponse,
   AgentPendingAction,
   Category,
@@ -187,6 +189,12 @@ export function useApi() {
       }),
   };
 
+  const telegram = {
+    getStatus: () => fetchApi<TelegramStatus>('/telegram'),
+    createLink: () => fetchApi<TelegramLinkResponse>('/telegram/link', { method: 'POST' }),
+    disconnect: () => fetchApi<void>('/telegram', { method: 'DELETE' }),
+  };
+
   const agent = {
     chat: (message: string, pendingAction?: AgentPendingAction | null) =>
       fetchApi<AgentChatResponse>('/agent/chat', {
@@ -206,6 +214,7 @@ export function useApi() {
     settings,
     categories,
     budgets,
+    telegram,
     agent,
   };
 }

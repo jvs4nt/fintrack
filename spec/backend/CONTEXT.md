@@ -18,7 +18,9 @@ backend/
 │   ├── seed.js            # requer SEED_USER_ID
 │   └── migrations/
 ├── services/
-│   └── syncFixed.ts       # sync, propagate, FixedMonthSkip
+│   ├── syncFixed.ts       # sync, propagate, FixedMonthSkip
+│   ├── entries.ts         # excluir lançamento, categoria, resumo do mês
+│   └── telegram/          # bot, interpretação e conexão
 └── routes/
     └── … (todas filtram por userId)
 ```
@@ -82,6 +84,14 @@ Usado por `GET /months/:y/:m` (sync embutido, `?sync=0` para pular), `POST .../s
 
 - Rule-based, escopo `userId`
 - Delete com confirmação + `FixedMonthSkip` para fixos
+
+### Bot do Telegram (`services/telegram/`)
+
+- `bot.ts`: long polling (`getUpdates`), comandos, botões e edição. Sobe com o servidor se houver `TELEGRAM_BOT_TOKEN`. Um processo por token: **dev e produção usam bots diferentes**, e a API não pode ter mais de uma réplica
+- `interpreter.ts`: texto → JSON com o Claude Code (`claude -p`, Haiku, sem ferramentas) e a **assinatura pessoal** do dono, não a API paga. O modelo nunca grava: `bot.ts` valida tudo
+- `links.ts`: só `TELEGRAM_OWNER_USER_ID` conecta. Não remova essa trava: a assinatura não pode atender outras pessoas
+- Mês do lançamento = regra do payday aplicada à data dele (`lib/planningMonth.ts`, fuso de São Paulo)
+- Sem o Claude (limite, token vencido), aceita só `descrição valor`; botões e `/resumo` não dependem dele
 
 ## Scripts
 

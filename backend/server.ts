@@ -13,6 +13,8 @@ import settingsRouter from './routes/settings';
 import agentRouter from './routes/agent';
 import categoriesRouter from './routes/categories';
 import budgetsRouter from './routes/budgets';
+import telegramRouter from './routes/telegram';
+import { startTelegramBot } from './services/telegram/bot';
 import { requireAuth } from './middleware/auth';
 
 import 'dotenv/config';
@@ -97,6 +99,7 @@ app.use('/api/settings', settingsRouter);
 app.use('/api/agent', agentRouter);
 app.use('/api/categories', categoriesRouter);
 app.use('/api/budgets', budgetsRouter);
+app.use('/api/telegram', telegramRouter);
 
 app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
   console.error('Erro não tratado:', err);
@@ -120,4 +123,5 @@ app.listen(Number(PORT), '0.0.0.0', () => {
   console.log('║  ✅ Postgres + Supabase Auth');
   console.log('╚════════════════════════════════════════╝');
   console.log('');
+  startTelegramBot();
 });

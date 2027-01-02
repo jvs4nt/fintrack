@@ -63,6 +63,11 @@ Igual à versão anterior; `Card` e `Saving` com `userId`. `Installment` via `ca
 | userId | String | **PK** |
 | payday | Int | default 1 |
 
+### TelegramLink / TelegramLinkCode
+
+- `TelegramLink`: PK `userId`, `chatId` único; `editingEntryId` + `editingUntil` = lançamento que a próxima mensagem altera
+- `TelegramLinkCode`: PK `userId`, `codeHash` (SHA-256) e `expiresAt`; apagado no uso
+
 ## Relacionamentos
 
 ```

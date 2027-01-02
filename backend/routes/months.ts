@@ -1,11 +1,8 @@
 import express, { Request, Response } from 'express';
 import prisma from '../prisma/client';
 import { parseYearMonth, shouldSyncFixed } from '../lib/monthRouteQuery';
-import {
-  syncFixedForMonth,
-  SyncMode,
-  recordFixedMonthSkip,
-} from '../services/syncFixed';
+import { deleteEntry } from '../services/entries';
+import { syncFixedForMonth, SyncMode } from '../services/syncFixed';
 import { getUserId, routeParamInt } from '../types/auth';
 
 const router = express.Router();
@@ -142,24 +139,10 @@ router.delete('/entry/:id', async (req: Request, res: Response) => {
     const userId = getUserId(req);
     const { id } = req.params;
 
-    const entry = await prisma.monthEntry.findFirst({
-      where: { id: routeParamInt(id), userId },
-    });
-    if (!entry) {
+    const deleted = await deleteEntry(userId, routeParamInt(id));
+    if (!deleted) {
       return res.status(404).json({ error: 'Lançamento não encontrado' });
     }
-
-    if (entry.isFixed && entry.fixedRefId != null) {
-      await recordFixedMonthSkip(
-        userId,
-        entry.year,
-        entry.month,
-        entry.type,
-        entry.fixedRefId
-      );
-    }
-
-    await prisma.monthEntry.delete({ where: { id: entry.id } });
     res.status(204).send();
   } catch (error) {
     res.status(500).json({ error: 'Erro ao remover lançamento' });

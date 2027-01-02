@@ -130,6 +130,16 @@ Igual a incomes + **`paymentMethod`** obrigatório no POST + `POST /:id/propagat
 | GET | `/` | `{ id, payday, updatedAt }` |
 | PUT | `/` | `{ payday: 1-31 }` |
 
+## Telegram `/telegram`
+
+Conexão do chat do Telegram com a conta. O bot em si não tem rota: busca as mensagens por long polling (ver `CONTEXT.md`).
+
+| Método | Rota | Body / Notas |
+|--------|------|----------------|
+| GET | `/` | `{ available, connected }` — `available: false` se o bot estiver desligado ou a conta não for a do dono |
+| POST | `/link` | 201 `{ url, expiresAt }` — link `t.me` de uso único, vale 10 min; gerar outro invalida o anterior; 403 se não `available` |
+| DELETE | `/` | 204 — desconecta o chat e invalida o link pendente |
+
 ## Agent `/agent`
 
 | Método | Rota | Body |

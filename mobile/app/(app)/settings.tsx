@@ -11,6 +11,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import type { ComponentProps } from 'react';
 import { PageShell } from '@/components/PageShell';
+import { TelegramSection } from '@/components/TelegramSection';
 import { FontFamily } from '@/constants/Typography';
 import { useAuth } from '@/src/context/AuthContext';
 import { useSelectedMonth } from '@/src/context/SelectedMonthContext';
@@ -122,6 +123,8 @@ export default function SettingsScreen() {
         })}
       </View>
       <Text style={styles.hint}>Sistema acompanha o modo claro/escuro do celular.</Text>
+
+      <TelegramSection />
 
       <View style={styles.divider} />
 
