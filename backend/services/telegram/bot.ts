@@ -13,32 +13,46 @@ import {
   type TelegramMessage,
   type TelegramUpdate,
 } from './client';
+import { forget, recall, remember } from './conversation';
 import {
+  answerQuestion,
   interpretChanges,
   interpretMessage,
   parseSimpleExpense,
   type EntryChanges,
   type EntryDraft,
+  type AccountContext,
   type Interpretation,
   type InterpreterContext,
 } from './interpreter';
 import { findLinkByChat, linkChat } from './links';
+import { buildSnapshot } from './snapshot';
 
-const MAX_TEXT_LENGTH = 500;
+const MAX_TEXT_LENGTH = 1_000;
+const MAX_TELEGRAM_LENGTH = 4_000;
+const MAX_TARGETS = 5;
 const MAX_ENTRIES_PER_MESSAGE = 10;
 const MAX_AMOUNT = 1_000_000_000;
 const EDIT_WINDOW_MS = 10 * 60 * 1000;
 const POLL_SECONDS = 50;
 
 const HELP = [
-  'Me conte um gasto ou uma receita:',
+  'Pode falar comigo normalmente.',
+  '',
+  '<b>Registrar</b>',
   '• <i>mercado 87,50 ontem</i>',
   '• <i>uber 23 e almoço 42</i>',
-  '• <i>recebi 500 de freela</i>',
+  '<b>Perguntar</b>',
+  '• <i>onde gastei mais este mês?</i>',
+  '• <i>compare novembro com dezembro</i>',
+  '<b>Corrigir</b>',
+  '• <i>o uber de ontem foi 30</i>',
+  '• <i>apaga o almoço</i>',
   '',
-  'Para ver o mês: /resumo ou <i>resumo de novembro</i>.',
-  'Para mudar ou apagar, use os botões embaixo de cada lançamento.',
+  'Atalho: /resumo',
 ].join('\n');
+
+const CLAUDE_DOWN = 'O Claude não respondeu agora (pode ser o limite do seu plano).';
 
 const NOT_LINKED = 'Este chat não está conectado. No FinTrack, abra <b>Ajustes → Telegram → Conectar</b>.';
 
@@ -78,8 +92,47 @@ function entryButtons(id: number): Keyboard {
   ];
 }
 
-const sendReceipt = (chatId: string, entry: MonthEntry) =>
-  sendMessage(chatId, `✅ ${describe(entry)}`, entryButtons(entry.id));
+const confirmDeleteText = (entry: MonthEntry) => `Apagar este lançamento?\n\n${describe(entry)}`;
+
+function confirmDeleteButtons(id: number): Keyboard {
+  return [
+    [
+      { text: 'Sim, apagar', callback_data: `delok:${id}` },
+      { text: 'Manter', callback_data: `keep:${id}` },
+    ],
+  ];
+}
+
+const withoutTags = (html: string) =>
+  html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+/** Responde e guarda na conversa, para a pessoa poder dizer "esse aí" na mensagem seguinte. */
+async function reply(chatId: string, html: string, keyboard?: Keyboard): Promise<void> {
+  await sendMessage(chatId, html, keyboard);
+  remember(chatId, 'Bot', withoutTags(html));
+}
+
+const sendReceipt = (chatId: string, entry: MonthEntry, previous?: MonthEntry) =>
+  reply(
+    chatId,
+    previous
+      ? `✏️ Alterado\n${describe(entry)}\n\n<i>Antes:</i>\n${describe(previous)}`
+      : `✅ ${describe(entry)}`,
+    entryButtons(entry.id)
+  );
+
+/** O "digitando…" do Telegram dura 5 s; renova até a resposta ficar pronta. */
+async function whileTyping<T>(chatId: string, work: Promise<T>): Promise<T> {
+  const ping = () =>
+    void callTelegram('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+  ping();
+  const timer = setInterval(ping, 4_000);
+  try {
+    return await work;
+  } finally {
+    clearInterval(timer);
+  }
+}
 
 /* ---------- lançamentos ---------- */
 
@@ -136,16 +189,16 @@ async function createEntries(link: TelegramLink, drafts: EntryDraft[]): Promise<
   for (const draft of drafts.slice(0, MAX_ENTRIES_PER_MESSAGE)) {
     if (!isValidAmount(draft.amount)) {
       const name = escapeHtml(cleanDescription(draft.description) ?? 'esse lançamento');
-      await sendMessage(
+      await reply(
         link.chatId,
-        `Faltou o valor de <b>${name}</b>. Mande tudo junto, por exemplo: <i>${name} 50</i>`
+        `Qual foi o valor de <b>${name}</b>?`
       );
       continue;
     }
     await sendReceipt(link.chatId, await createFromDraft(link.userId, draft, payday));
   }
   if (drafts.length > MAX_ENTRIES_PER_MESSAGE) {
-    await sendMessage(
+    await reply(
       link.chatId,
       `Registrei só os ${MAX_ENTRIES_PER_MESSAGE} primeiros. Mande o resto em outra mensagem.`
     );
@@ -171,7 +224,7 @@ async function sendSummary(link: TelegramLink, requested: { year?: number; month
       lines.push(`• ${escapeHtml(category)}: ${brl.format(total)}`);
     }
   }
-  await sendMessage(link.chatId, lines.join('\n'));
+  await reply(link.chatId, lines.join('\n'));
 }
 
 /* ---------- edição ---------- */
@@ -182,17 +235,47 @@ const stopEditing = (link: TelegramLink) =>
     data: { editingEntryId: null, editingUntil: null },
   });
 
-async function applyEdit(link: TelegramLink, entryId: number, text: string): Promise<void> {
+/** Valida e grava as mudanças. `null` = nada mudou. */
+async function applyChanges(
+  userId: string,
+  entry: MonthEntry,
+  changes: EntryChanges
+): Promise<MonthEntry | null> {
+  const type = changes.type ?? (entry.type as EntryType);
+  const date = isIsoDate(changes.date) ? changes.date : undefined;
+  const data = {
+    type: changes.type,
+    description: cleanDescription(changes.description),
+    amount: isValidAmount(changes.amount) ? roundCents(changes.amount) : undefined,
+    date,
+    category:
+      changes.category || type !== entry.type
+        ? await resolveCategory(userId, type, changes.category ?? entry.category)
+        : undefined,
+    ...(isValidMonth(changes)
+      ? { year: changes.year, month: changes.month }
+      : date && date !== entry.date
+        ? planningMonthOf(await getPayday(userId), date)
+        : {}),
+  };
+  const changed = Object.entries(data).some(
+    ([key, value]) => value !== undefined && value !== entry[key as keyof MonthEntry]
+  );
+  return changed ? prisma.monthEntry.update({ where: { id: entry.id }, data }) : null;
+}
+
+/** Edição iniciada pelo botão: a mensagem diz o que muda num lançamento já escolhido. */
+async function editChosenEntry(link: TelegramLink, entryId: number, text: string): Promise<void> {
   const entry = await prisma.monthEntry.findFirst({ where: { id: entryId, userId: link.userId } });
   if (!entry) {
     await stopEditing(link);
-    await sendMessage(link.chatId, 'Esse lançamento não existe mais.');
+    await reply(link.chatId, 'Esse lançamento não existe mais.');
     return;
   }
 
   let changes: EntryChanges;
   try {
-    const interpreted = await interpretChanges(
+    const request = interpretChanges(
       text,
       {
         type: entry.type as EntryType,
@@ -205,47 +288,71 @@ async function applyEdit(link: TelegramLink, entryId: number, text: string): Pro
       },
       await buildContext(link.userId)
     );
-    changes = interpreted ?? {};
+    changes = (await whileTyping(link.chatId, request)) ?? {};
   } catch (error) {
     console.error('[telegram] edição:', error);
-    await sendMessage(
+    await reply(
       link.chatId,
-      'O Claude não respondeu agora (pode ser o limite do seu plano). Nada mudou; tente de novo daqui a pouco ou edite pelo app.'
+      `${CLAUDE_DOWN} Nada mudou; tente de novo daqui a pouco ou edite pelo app.`
     );
     return;
   }
 
-  const type = changes.type ?? (entry.type as EntryType);
-  const date = isIsoDate(changes.date) ? changes.date : undefined;
-  const data = {
-    type: changes.type,
-    description: cleanDescription(changes.description),
-    amount: isValidAmount(changes.amount) ? roundCents(changes.amount) : undefined,
-    date,
-    category:
-      changes.category || type !== entry.type
-        ? await resolveCategory(link.userId, type, changes.category ?? entry.category)
-        : undefined,
-    ...(isValidMonth(changes)
-      ? { year: changes.year, month: changes.month }
-      : date && date !== entry.date
-        ? planningMonthOf(await getPayday(link.userId), date)
-        : {}),
-  };
-  const changed = Object.entries(data).some(
-    ([key, value]) => value !== undefined && value !== entry[key as keyof MonthEntry]
-  );
-  if (!changed) {
-    await sendMessage(
+  const updated = await applyChanges(link.userId, entry, changes);
+  if (!updated) {
+    await reply(
       link.chatId,
       'Não entendi o que mudar. Exemplos: <i>valor 30</i>, <i>foi ontem</i>, <i>categoria Transporte</i>. Para desistir: /cancelar'
     );
     return;
   }
-
-  const updated = await prisma.monthEntry.update({ where: { id: entry.id }, data });
   await stopEditing(link);
-  await sendReceipt(link.chatId, updated);
+  await sendReceipt(link.chatId, updated, entry);
+}
+
+/** Edição ou exclusão pedida em texto: o Claude indica os ids, e só valem os que são desta conta. */
+async function changeMentionedEntries(link: TelegramLink, result: Interpretation): Promise<void> {
+  const ids = [...new Set(result.entryIds ?? [])].filter(Number.isSafeInteger).slice(0, MAX_TARGETS);
+  const entries = await prisma.monthEntry.findMany({
+    where: { userId: link.userId, id: { in: ids } },
+    orderBy: { id: 'asc' },
+  });
+  if (entries.length === 0) {
+    await reply(link.chatId, 'Não achei esse lançamento. Me diga o nome, o valor ou a data dele.');
+    return;
+  }
+
+  for (const entry of entries) {
+    if (result.action === 'delete') {
+      await reply(link.chatId, confirmDeleteText(entry), confirmDeleteButtons(entry.id));
+      continue;
+    }
+    const updated = await applyChanges(link.userId, entry, result.changes ?? {});
+    if (updated) await sendReceipt(link.chatId, updated, entry);
+    else await reply(link.chatId, `Esse já está assim, nada mudou:\n${describe(entry)}`);
+  }
+  if (new Set(result.entryIds).size > MAX_TARGETS) {
+    await reply(link.chatId, `Faço até ${MAX_TARGETS} por vez. Peça de novo para continuar.`);
+  }
+}
+
+/* ---------- conversa ---------- */
+
+/** O Claude escreve com **negrito**; o Telegram espera HTML. */
+function answerToHtml(answer: string): string {
+  return escapeHtml(answer.trim().slice(0, MAX_TELEGRAM_LENGTH)).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+}
+
+async function chat(link: TelegramLink, text: string, account: AccountContext): Promise<void> {
+  let answer: string;
+  try {
+    answer = await whileTyping(link.chatId, answerQuestion(text, account));
+  } catch (error) {
+    console.error('[telegram] conversa:', error);
+    await reply(link.chatId, `${CLAUDE_DOWN} Tente de novo daqui a pouco; /resumo continua funcionando.`);
+    return;
+  }
+  await reply(link.chatId, answerToHtml(answer));
 }
 
 /* ---------- entrada ---------- */
@@ -275,6 +382,7 @@ async function handleMessage(message: TelegramMessage): Promise<void> {
   if (command) {
     await stopEditing(link);
     if (command === '/resumo') return sendSummary(link);
+    if (command === '/start') forget(chatId);
     await sendMessage(chatId, command === '/cancelar' ? 'Ok, nada mudou.' : HELP);
     return;
   }
@@ -287,32 +395,48 @@ async function handleMessage(message: TelegramMessage): Promise<void> {
     return;
   }
 
-  void callTelegram('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+  const history = recall(chatId);
+  remember(chatId, 'Pessoa', text);
 
   if (link.editingEntryId != null && link.editingUntil && link.editingUntil > new Date()) {
-    return applyEdit(link, link.editingEntryId, text);
+    return editChosenEntry(link, link.editingEntryId, text);
   }
 
+  const account: AccountContext = { snapshot: await buildSnapshot(link.userId), history };
   let result: Interpretation;
   try {
-    result = await interpretMessage(text, await buildContext(link.userId));
+    const context = await buildContext(link.userId);
+    result = await whileTyping(chatId, interpretMessage(text, context, account));
   } catch (error) {
     console.error('[telegram] interpretação:', error);
     const draft = parseSimpleExpense(text, todayInBrazil());
     if (draft && isValidAmount(draft.amount)) {
-      await sendMessage(chatId, 'O Claude não respondeu agora. Registrei do jeito simples; confira a categoria.');
+      await reply(chatId, 'O Claude não respondeu agora. Registrei do jeito simples; confira a categoria.');
       return createEntries(link, [draft]);
     }
-    await sendMessage(
+    await reply(
       chatId,
-      'O Claude não respondeu agora (pode ser o limite do seu plano). Nada foi registrado. Enquanto isso, só entendo <i>mercado 87,50</i> e /resumo.'
+      `${CLAUDE_DOWN} Nada foi registrado. Enquanto isso, só entendo <i>mercado 87,50</i> e /resumo.`
     );
     return;
   }
 
   if (result.action === 'summary') return sendSummary(link, result);
-  if (result.action === 'create' && result.entries?.length) return createEntries(link, result.entries);
-  await sendMessage(chatId, HELP);
+  if (result.action === 'create' && result.entries?.length) {
+    await createEntries(link, result.entries);
+  } else if (result.action === 'edit' || result.action === 'delete') {
+    await changeMentionedEntries(link, result);
+  } else {
+    return chat(link, text, account);
+  }
+
+  /* "paguei 45 no almoço, quanto já gastei?": responde com a conta já atualizada. */
+  if (result.question?.trim()) {
+    await chat(link, result.question, {
+      snapshot: await buildSnapshot(link.userId),
+      history: recall(chatId),
+    });
+  }
 }
 
 async function handleButton(query: NonNullable<TelegramUpdate['callback_query']>): Promise<void> {
@@ -347,24 +471,20 @@ async function handleButton(query: NonNullable<TelegramUpdate['callback_query']>
         where: { userId: link.userId },
         data: { editingEntryId: id, editingUntil: new Date(Date.now() + EDIT_WINDOW_MS) },
       });
-      await sendMessage(
+      await reply(
         chatId,
         `O que muda em <b>${escapeHtml(entry.description)}</b>?\nExemplos: <i>valor 30</i>, <i>foi ontem</i>, <i>categoria Transporte</i>. Para desistir: /cancelar`
       );
       return;
     case 'del':
-      await editMessage(chatId, message.message_id, `Apagar este lançamento?\n\n${describe(entry)}`, [
-        [
-          { text: 'Sim, apagar', callback_data: `delok:${id}` },
-          { text: 'Manter', callback_data: `keep:${id}` },
-        ],
-      ]);
+      await editMessage(chatId, message.message_id, confirmDeleteText(entry), confirmDeleteButtons(id));
       return;
     case 'keep':
       await editMessage(chatId, message.message_id, `✅ ${describe(entry)}`, entryButtons(id));
       return;
     case 'delok':
       await editMessage(chatId, message.message_id, `🗑 Apagado\n<s>${describe(entry)}</s>`);
+      remember(chatId, 'Bot', `Apagado: ${withoutTags(describe(entry))}`);
   }
 }
 

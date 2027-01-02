@@ -88,7 +88,9 @@ Usado por `GET /months/:y/:m` (sync embutido, `?sync=0` para pular), `POST .../s
 ### Bot do Telegram (`services/telegram/`)
 
 - `bot.ts`: long polling (`getUpdates`), comandos, botões e edição. Sobe com o servidor se houver `TELEGRAM_BOT_TOKEN`. Um processo por token: **dev e produção usam bots diferentes**, e a API não pode ter mais de uma réplica
-- `interpreter.ts`: texto → JSON com o Claude Code (`claude -p`, Haiku, sem ferramentas) e a **assinatura pessoal** do dono, não a API paga. O modelo nunca grava: `bot.ts` valida tudo
+- `interpreter.ts`: Claude Code (`claude -p`, sem ferramentas) com a **assinatura pessoal** do dono, não a API paga. O Haiku lê toda mensagem e decide a ação (criar, editar, apagar, resumo ou conversa); o Sonnet só responde perguntas. O modelo nunca grava: `bot.ts` valida tudo, confere se os ids são da conta e pede confirmação para apagar
+- `snapshot.ts`: retrato da conta enviado ao Claude em cada mensagem (12 meses, fixos, metas, totais já somados). Cartões e reservas ficam de fora enquanto as flags estiverem desligadas
+- `conversation.ts`: últimas trocas em memória (2 h); um reinício apaga
 - `links.ts`: só `TELEGRAM_OWNER_USER_ID` conecta. Não remova essa trava: a assinatura não pode atender outras pessoas
 - Mês do lançamento = regra do payday aplicada à data dele (`lib/planningMonth.ts`, fuso de São Paulo)
 - Sem o Claude (limite, token vencido), aceita só `descrição valor`; botões e `/resumo` não dependem dele

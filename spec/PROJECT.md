@@ -26,7 +26,7 @@ Organizador financeiro pessoal (pt-BR): ganhos/gastos fixos, lançamentos mensai
 5. **Dashboard** — agrega mês, sync fixos, gráfico 6 meses, próximo vencimento de cartão.
 6. **Settings** — `payday` (dia 1–31) define mês de planejamento no frontend.
 7. **Agente** — parser rule-based em `routes/agent.ts` (sem LLM externo).
-8. **Telegram** — bot pessoal do dono para lançar, editar, apagar e ver o resumo; interpreta com o Claude Code (`services/telegram/`).
+8. **Telegram** — bot pessoal do dono para conversar sobre os gastos, lançar, editar, apagar e ver o resumo; usa o Claude Code (`services/telegram/`).
 
 ## Fluxo de dados principal
 
