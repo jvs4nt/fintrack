@@ -57,7 +57,7 @@ export function TelegramSection() {
       <Text style={styles.hint}>
         {status.connected
           ? 'Conectado. Mande “mercado 87,50” para o bot e o gasto aparece aqui.'
-          : 'Registre gastos e veja o resumo do mês por mensagem. No Telegram, toque em Iniciar.'}
+          : 'Registre gastos e converse sobre as suas contas por mensagem. No Telegram, toque em Iniciar.'}
       </Text>
       <Pressable style={styles.button} onPress={toggle} disabled={busy} accessibilityRole="button">
         {busy ? (

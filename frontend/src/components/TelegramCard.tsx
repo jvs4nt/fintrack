@@ -58,7 +58,7 @@ function TelegramCard() {
           ? 'Conectado. Mande “mercado 87,50” para o bot e o gasto aparece aqui.'
           : linkUrl
             ? 'Aponte a câmera do celular para o código e, no Telegram, toque em Iniciar. Vale por 10 minutos.'
-            : 'Registre gastos e veja o resumo do mês por mensagem.'}
+            : 'Registre gastos e converse sobre as suas contas por mensagem.'}
       </p>
       {status.connected ? (
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={disconnect}>
