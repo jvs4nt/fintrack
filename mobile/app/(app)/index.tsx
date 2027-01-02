@@ -13,14 +13,9 @@ import { FEATURE_PAYMENTS } from '@/src/config/features';
 import { useSelectedMonth } from '@/src/context/SelectedMonthContext';
 import { useCachedQuery } from '@/src/hooks/useCachedQuery';
 import { api } from '@/src/lib/api';
+import { formatBrl, formatEntryDate } from '@/src/lib/format';
 import { cacheKeys } from '@/src/lib/localCache';
 import type { MonthEntry } from '@/src/types';
-
-const currencyFormatter = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-
-function formatBrl(n: number) {
-  return currencyFormatter.format(n);
-}
 
 export default function DashboardScreen() {
   const theme = useTheme();
@@ -195,7 +190,7 @@ export default function DashboardScreen() {
                   <Text style={styles.muted}>{entry.category}</Text>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={styles.muted}>{new Date(entry.date + 'T12:00:00').toLocaleDateString('pt-BR')}</Text>
+                  <Text style={styles.muted}>{formatEntryDate(entry.date)}</Text>
                   <Text
                     style={{
                       fontFamily: FontFamily.displayBold,

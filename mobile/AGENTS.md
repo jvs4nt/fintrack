@@ -33,7 +33,8 @@ Sobras do template Expo, sem uso no app: `EditScreenInfo`, `ExternalLink`, `Styl
 - **As abas ficam montadas:** `useEffect` de montagem não roda de novo ao voltar à aba. Carregue dados com `useCachedQuery` (abaixo), que já recarrega ao focar e descarta respostas atrasadas.
 - **Mês:** Dashboard e Meses compartilham `useSelectedMonth()`; espere `ready` antes de buscar dados.
 - **Valor digitado:** o teclado `decimal-pad` em pt-BR produz vírgula. Leia com `parseAmountInput` e preencha a edição com `formatAmountInput` (`src/lib/amount.ts`); nunca `parseFloat` direto.
-- **Datas:** `MonthEntry.date` é string `YYYY-MM-DD`. Para exibir, `new Date(date + 'T12:00:00')`; sem a hora, o fuso do Brasil mostra o dia anterior.
+- **Datas:** `MonthEntry.date` é string `YYYY-MM-DD`. Para exibir, `formatEntryDate()`; `new Date(date)` sem hora mostra o dia anterior no fuso do Brasil.
+- **Listas e valores:** `formatBrl()` de `src/lib/format.ts`, nunca um `Intl.NumberFormat` por chamada. Linha de lista numa tela com formulário: `memo` e callbacks estáveis, senão cada tecla redesenha tudo.
 - **Modal:** nunca `Modal` ou `Alert` do React Native direto; tudo passa por `components/modal/AppModal`.
   - Formulário: `const flow = useModalFlow()` + `<FormModal {...flow.props} title onSubmit>`. Grave dentro de `flow.submit(async () => { …; return 'Salvo' })`: o retorno vira o check verde e o que for lançado (validação incluída) aparece no próprio modal.
   - Fora de formulário (`src/utils/alerts.ts`): `confirmDelete()`, `chooseAction()`, `showSuccess()` e `showError()`. Não os chame com um `FormModal` aberto: o iOS não apresenta dois modais ao mesmo tempo. `await flow.submit()` só resolve depois que o modal saiu da tela.
@@ -46,6 +47,7 @@ Requisito do usuário: abrir o app mostrando dados na hora. Não reintroduza esp
 
 - `AuthProvider` abre pela sessão em disco, mesmo com token vencido, e carrega o cache antes de liberar as telas. A renovação ocorre em `fetchApi`; só o evento `SIGNED_OUT` leva ao login.
 - `useCachedQuery(key, fetcher)` devolve a última resposta salva e atualiza em segundo plano. Use `isPrevious` para não mostrar dados de um mês sob o nome de outro, e `LoadError` para falhas.
+- Dado que muda pouco (categorias): passe `{ staleMs }` para não buscar a cada foco. Depois de criar um, chame `reload()`.
 - Chaves em `cacheKeys` (`src/lib/localCache.ts`). Mudou o formato de um valor salvo: suba a versão em `PREFIX`.
 - O cache é separado por usuário e apagado no logout. Depois de gravar, chame `reload()`.
 

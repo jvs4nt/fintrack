@@ -31,9 +31,8 @@ export async function ensureCategoryExists(
     return trimmed;
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Não foi possível criar a categoria';
-    if (message.includes('já existe')) {
-      throw new Error('Categoria já existe');
-    }
+    /* `existing` pode estar desatualizada (ex.: a categoria foi criada numa tentativa que falhou depois). */
+    if (message.includes('já existe')) return trimmed;
     throw err instanceof Error ? err : new Error(message);
   }
 }

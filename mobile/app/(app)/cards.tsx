@@ -15,15 +15,12 @@ import { createThemedStyles, useTheme } from '@/src/theme/ThemeContext';
 import { FontFamily } from '@/constants/Typography';
 import { formatAmountInput, parseAmountInput } from '@/src/lib/amount';
 import { api } from '@/src/lib/api';
+import { formatBrl } from '@/src/lib/format';
 import { useModalFlow } from '@/src/hooks/useModalFlow';
 import { confirmDelete } from '@/src/utils/alerts';
 import type { Card, Installment } from '@/src/types';
 
 const CARD_COLORS = ['#6c19c9', '#1a1a2e', '#1e3a5f', '#0d4f3c', '#5c1a1a', '#1a4d5c'];
-
-function formatBrl(n: number) {
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n);
-}
 
 function getDaysUntilDue(dueDay: number) {
   const today = new Date();

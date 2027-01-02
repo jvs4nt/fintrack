@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { createThemedStyles, useTheme } from '@/src/theme/ThemeContext';
 import { FontFamily } from '@/constants/Typography';
+import { formatBrl } from '@/src/lib/format';
 import type { MonthEntry } from '@/src/types';
 
 type Props = {
@@ -11,10 +12,6 @@ type Props = {
 function truncate(text: string, maxLen = 28): string {
   if (text.length <= maxLen) return text;
   return `${text.slice(0, maxLen - 1)}…`;
-}
-
-function formatBrl(value: number): string {
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
 }
 
 export function TopExpensesBars({ entries }: Props) {
