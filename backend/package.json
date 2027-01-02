@@ -17,6 +17,7 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.358",
     "@prisma/client": "^6.2.1",
     "@supabase/supabase-js": "^2.106.0",
     "cors": "^2.8.5",

@@ -145,3 +145,19 @@ model Settings {
   payday    Int      @default(1)
   updatedAt DateTime @updatedAt
 }
+
+/// Chat do Telegram conectado à conta. `editing*` guarda o lançamento que a próxima mensagem vai alterar.
+model TelegramLink {
+  userId         String    @id
+  chatId         String    @unique
+  editingEntryId Int?
+  editingUntil   DateTime?
+  createdAt      DateTime  @default(now())
+}
+
+/// Código de uso único para conectar o Telegram; só o hash fica no banco.
+model TelegramLinkCode {
+  userId    String   @id
+  codeHash  String   @unique
+  expiresAt DateTime
+}

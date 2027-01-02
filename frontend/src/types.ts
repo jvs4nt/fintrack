@@ -126,6 +126,17 @@ export interface Settings {
   updatedAt: string;
 }
 
+export interface TelegramStatus {
+  /** O bot está no ar e esta conta pode usá-lo. */
+  available: boolean;
+  connected: boolean;
+}
+
+export interface TelegramLinkResponse {
+  url: string;
+  expiresAt: string;
+}
+
 export interface AgentPendingAction {
   action: 'delete_entry';
   entryId: number;

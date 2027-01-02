@@ -8,6 +8,8 @@ import {
   Saving,
   DashboardSummary,
   Settings,
+  TelegramLinkResponse,
+  TelegramStatus,
   AgentChatResponse,
   AgentPendingAction,
   Category,
@@ -324,6 +326,12 @@ export const api = {
         method: 'PUT',
         body: JSON.stringify({ budgets }),
       }),
+  },
+
+  telegram: {
+    getStatus: () => fetchApi<TelegramStatus>('/telegram'),
+    createLink: () => fetchApi<TelegramLinkResponse>('/telegram/link', { method: 'POST' }),
+    disconnect: () => fetchApi<void>('/telegram', { method: 'DELETE' }),
   },
 
   agent: {
