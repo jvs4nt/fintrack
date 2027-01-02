@@ -60,6 +60,8 @@ app.use(
   cors({
     origin: corsOrigin,
     credentials: true,
+    /** O navegador guarda o preflight em vez de repeti-lo a cada chamada (o Chrome limita a 2 h). */
+    maxAge: 24 * 60 * 60,
   })
 );
 

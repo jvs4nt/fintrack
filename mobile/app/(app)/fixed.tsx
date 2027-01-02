@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { memo, useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -22,22 +22,22 @@ import { useCachedQuery } from '@/src/hooks/useCachedQuery';
 import { useModalFlow } from '@/src/hooks/useModalFlow';
 import { formatAmountInput, parseAmountInput } from '@/src/lib/amount';
 import { api } from '@/src/lib/api';
-import { fetchCategories } from '@/src/lib/categories';
+import { CATEGORIES_STALE_MS, fetchCategories } from '@/src/lib/categories';
 import { ensureCategoryExists } from '@/src/lib/ensureCategory';
+import { formatBrl } from '@/src/lib/format';
 import { cacheKeys } from '@/src/lib/localCache';
 import { chooseAction, confirmDelete, showError } from '@/src/utils/alerts';
 import type { FixedExpense, FixedIncome } from '@/src/types';
 
 const PAYMENT_METHODS = ['PIX', 'Débito', 'Crédito', 'Dinheiro', 'Boleto', 'Transferência'];
 
-function formatBrl(n: number) {
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n);
-}
-
 async function fetchFixed() {
   const [incomes, expenses] = await Promise.all([api.fixedIncomes.getAll(), api.fixedExpenses.getAll()]);
   return { incomes, expenses };
 }
+
+type FixedType = 'income' | 'expense';
+type FixedItem = FixedIncome | FixedExpense;
 
 export default function FixedScreen() {
   const theme = useTheme();
@@ -46,12 +46,15 @@ export default function FixedScreen() {
   const { selected, planning } = useSelectedMonth();
   const { year: planYear, month: planMonth } = planning ?? selected;
   const fixedQuery = useCachedQuery(cacheKeys.fixed, fetchFixed);
-  const categoriesQuery = useCachedQuery(cacheKeys.categories, fetchCategories);
+  const categoriesQuery = useCachedQuery(cacheKeys.categories, fetchCategories, {
+    staleMs: CATEGORIES_STALE_MS,
+  });
   const load = fixedQuery.reload;
   const fixedIncomes = fixedQuery.data?.incomes ?? [];
   const fixedExpenses = fixedQuery.data?.expenses ?? [];
   const modalCategories = (type: 'income' | 'expense') => categoriesQuery.data?.[type] ?? [];
   const formModal = useModalFlow();
+  const openFormModal = formModal.open;
   const [modalType, setModalType] = useState<'income' | 'expense'>('income');
   const [editingItem, setEditingItem] = useState<FixedIncome | FixedExpense | null>(null);
   const [form, setForm] = useState({
@@ -104,7 +107,7 @@ export default function FixedScreen() {
       }
 
       const category = await ensureCategoryExists(api, form.category, type, modalCategories(type));
-      void categoriesQuery.reload();
+      if (!modalCategories(type).some((c) => c.name === category)) void categoriesQuery.reload();
 
       const data = { name, amount, dayOfMonth, category, active: form.active };
       if (type === 'income') {
@@ -122,23 +125,29 @@ export default function FixedScreen() {
     if (saved && editing) askPropagate(type, editing.id);
   }
 
-  async function toggleActive(type: 'income' | 'expense', id: number, current: boolean) {
-    try {
-      if (type === 'income') await api.fixedIncomes.update(id, { active: !current });
-      else await api.fixedExpenses.update(id, { active: !current });
-      load();
-    } catch (e) {
-      showError('Não foi possível atualizar', e);
-    }
-  }
+  const toggleActive = useCallback(
+    async (type: FixedType, item: FixedItem) => {
+      try {
+        if (type === 'income') await api.fixedIncomes.update(item.id, { active: !item.active });
+        else await api.fixedExpenses.update(item.id, { active: !item.active });
+        void load();
+      } catch (e) {
+        showError('Não foi possível atualizar', e);
+      }
+    },
+    [load]
+  );
 
-  function deleteFixed(type: 'income' | 'expense', item: FixedIncome | FixedExpense) {
-    confirmDelete('Excluir item fixo?', item.name, async () => {
-      if (type === 'income') await api.fixedIncomes.delete(item.id);
-      else await api.fixedExpenses.delete(item.id);
-      void load();
-    });
-  }
+  const deleteFixed = useCallback(
+    (type: FixedType, item: FixedItem) => {
+      confirmDelete('Excluir item fixo?', item.name, async () => {
+        if (type === 'income') await api.fixedIncomes.delete(item.id);
+        else await api.fixedExpenses.delete(item.id);
+        void load();
+      });
+    },
+    [load]
+  );
 
   function openNew(type: 'income' | 'expense') {
     setModalType(type);
@@ -154,7 +163,7 @@ export default function FixedScreen() {
     formModal.open();
   }
 
-  function openEdit(type: 'income' | 'expense', item: FixedIncome | FixedExpense) {
+  const openEdit = useCallback((type: FixedType, item: FixedItem) => {
     setModalType(type);
     setEditingItem(item);
     setForm({
@@ -165,8 +174,8 @@ export default function FixedScreen() {
       paymentMethod: (item as FixedExpense).paymentMethod || (FEATURE_PAYMENTS ? 'PIX' : ''),
       active: item.active,
     });
-    formModal.open();
-  }
+    openFormModal();
+  }, [openFormModal]);
 
   const totalIn = fixedIncomes.reduce((s, i) => s + i.amount, 0);
   const totalEx = fixedExpenses.reduce((s, e) => s + e.amount, 0);
@@ -204,14 +213,11 @@ export default function FixedScreen() {
           {fixedIncomes.map((inc) => (
             <FixedRow
               key={inc.id}
-              name={inc.name}
-              meta={`Dia ${inc.dayOfMonth} · ${inc.category}`}
-              amount={inc.amount}
-              tone="income"
-              active={inc.active}
-              onToggle={() => toggleActive('income', inc.id, inc.active)}
-              onEdit={() => openEdit('income', inc)}
-              onDelete={() => deleteFixed('income', inc)}
+              type="income"
+              item={inc}
+              onToggle={toggleActive}
+              onEdit={openEdit}
+              onDelete={deleteFixed}
             />
           ))}
           {!fixedIncomes.length ? <Text style={styles.empty}>Nenhum ganho fixo</Text> : null}
@@ -225,14 +231,11 @@ export default function FixedScreen() {
           {fixedExpenses.map((ex) => (
             <FixedRow
               key={ex.id}
-              name={ex.name}
-              meta={`Dia ${ex.dayOfMonth} · ${ex.category}${FEATURE_PAYMENTS && ex.paymentMethod ? ` · ${ex.paymentMethod}` : ''}`}
-              amount={ex.amount}
-              tone="expense"
-              active={ex.active}
-              onToggle={() => toggleActive('expense', ex.id, ex.active)}
-              onEdit={() => openEdit('expense', ex)}
-              onDelete={() => deleteFixed('expense', ex)}
+              type="expense"
+              item={ex}
+              onToggle={toggleActive}
+              onEdit={openEdit}
+              onDelete={deleteFixed}
             />
           ))}
           {!fixedExpenses.length ? <Text style={styles.empty}>Nenhum gasto fixo</Text> : null}
@@ -296,29 +299,27 @@ export default function FixedScreen() {
   );
 }
 
-function FixedRow({
-  name,
-  meta,
-  amount,
-  tone,
-  active,
+/* memo: o formulário vive nesta tela, e cada tecla redesenharia a lista inteira. */
+const FixedRow = memo(function FixedRow({
+  type,
+  item,
   onToggle,
   onEdit,
   onDelete,
 }: {
-  name: string;
-  meta: string;
-  amount: number;
-  tone: 'income' | 'expense';
-  active: boolean;
-  onToggle: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
+  type: FixedType;
+  item: FixedItem;
+  onToggle: (type: FixedType, item: FixedItem) => void;
+  onEdit: (type: FixedType, item: FixedItem) => void;
+  onDelete: (type: FixedType, item: FixedItem) => void;
 }) {
+  const { name, amount, active } = item;
+  const paymentMethod = FEATURE_PAYMENTS && 'paymentMethod' in item ? item.paymentMethod : null;
+  const meta = `Dia ${item.dayOfMonth} · ${item.category}${paymentMethod ? ` · ${paymentMethod}` : ''}`;
   const theme = useTheme();
   const styles = useStyles();
-  const border = tone === 'income' ? theme.accentPrimary : theme.accentDanger;
-  const color = tone === 'income' ? theme.accentPrimary : theme.accentDanger;
+  const border = type === 'income' ? theme.accentPrimary : theme.accentDanger;
+  const color = type === 'income' ? theme.accentPrimary : theme.accentDanger;
   return (
     <View style={[styles.card, { opacity: active ? 1 : 0.55, borderLeftWidth: 4, borderLeftColor: border }]}>
       <Text style={styles.entryName}>
@@ -326,22 +327,22 @@ function FixedRow({
         {!active ? <Text style={styles.inactive}> (Inativo)</Text> : null}
       </Text>
       <Text style={styles.meta}>{meta}</Text>
-      <Text style={[styles.amount, { color }]}>{tone === 'income' ? '+' : '-'} {formatBrl(amount)}</Text>
+      <Text style={[styles.amount, { color }]}>{type === 'income' ? '+' : '-'} {formatBrl(amount)}</Text>
       <View style={styles.rowActions}>
         <View style={styles.switchRow}>
           <Text style={styles.small}>Ativo</Text>
-          <Switch value={active} onValueChange={onToggle} />
+          <Switch value={active} onValueChange={() => onToggle(type, item)} />
         </View>
-        <Pressable onPress={onEdit}>
+        <Pressable onPress={() => onEdit(type, item)}>
           <Text style={styles.link}>Editar</Text>
         </Pressable>
-        <Pressable onPress={onDelete}>
+        <Pressable onPress={() => onDelete(type, item)}>
           <Text style={[styles.link, { color: theme.accentDanger }]}>Excluir</Text>
         </Pressable>
       </View>
     </View>
   );
-}
+});
 
 const useStyles = createThemedStyles((theme) =>
   StyleSheet.create({

@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import prisma from '../prisma/client';
 
 export type SyncMode = 'create-only' | 'upsert';
@@ -245,61 +246,48 @@ export async function propagateFixedToEntries(params: {
 }): Promise<{ updated: number }> {
   const fromIndex = monthIndex(params.fromYear, params.fromMonth);
 
-  const fixed =
+  const [fixed, entries] = await Promise.all([
     params.fixedType === 'income'
-      ? await prisma.fixedIncome.findFirst({
-          where: { id: params.fixedId, userId: params.userId },
-        })
-      : await prisma.fixedExpense.findFirst({
-          where: { id: params.fixedId, userId: params.userId },
-        });
+      ? prisma.fixedIncome.findFirst({ where: { id: params.fixedId, userId: params.userId } })
+      : prisma.fixedExpense.findFirst({ where: { id: params.fixedId, userId: params.userId } }),
+    prisma.monthEntry.findMany({
+      where: {
+        userId: params.userId,
+        type: params.fixedType,
+        fixedRefId: params.fixedId,
+        isFixed: true,
+      },
+      select: { id: true, year: true, month: true },
+    }),
+  ]);
 
   if (!fixed) {
     throw new Error('Fixo não encontrado');
   }
 
-  const entries = await prisma.monthEntry.findMany({
-    where: {
-      userId: params.userId,
-      type: params.fixedType,
-      fixedRefId: params.fixedId,
-      isFixed: true,
-    },
-  });
-
-  let updated = 0;
-
-  for (const entry of entries) {
+  const targets = entries.filter((entry) => {
     const entryIndex = monthIndex(entry.year, entry.month);
-    const inScope =
-      params.scope === 'from-month' ? entryIndex >= fromIndex : entryIndex > fromIndex;
+    return params.scope === 'from-month' ? entryIndex >= fromIndex : entryIndex > fromIndex;
+  });
+  if (targets.length === 0) return { updated: 0 };
 
-    if (!inScope) continue;
+  const ids = targets.map((entry) => entry.id);
+  const dates = targets.map((entry) => buildFixedDate(entry.year, entry.month, fixed.dayOfMonth));
+  const setPaymentMethod =
+    'paymentMethod' in fixed
+      ? Prisma.sql`, "paymentMethod" = ${fixed.paymentMethod}`
+      : Prisma.empty;
 
-    const date = buildFixedDate(entry.year, entry.month, fixed.dayOfMonth);
-    const data: {
-      description: string;
-      amount: number;
-      date: string;
-      category: string;
-      paymentMethod?: string;
-    } = {
-      description: fixed.name,
-      amount: fixed.amount,
-      date,
-      category: fixed.category,
-    };
-
-    if (params.fixedType === 'expense') {
-      data.paymentMethod = (fixed as unknown as { paymentMethod: string }).paymentMethod;
-    }
-
-    await prisma.monthEntry.update({
-      where: { id: entry.id },
-      data,
-    });
-    updated++;
-  }
+  /* Um comando só: uma ida ao banco para todos os meses, e ou muda tudo ou não muda nada. */
+  const updated = await prisma.$executeRaw`
+    UPDATE "MonthEntry" AS entry
+    SET "description" = ${fixed.name},
+        "amount" = ${fixed.amount},
+        "category" = ${fixed.category},
+        "date" = target."date"${setPaymentMethod}
+    FROM unnest(${ids}::int[], ${dates}::text[]) AS target("id", "date")
+    WHERE entry."id" = target."id" AND entry."userId" = ${params.userId}
+  `;
 
   return { updated };
 }

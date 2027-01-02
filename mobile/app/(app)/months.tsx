@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { memo, useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -21,8 +21,9 @@ import { useCachedQuery } from '@/src/hooks/useCachedQuery';
 import { useModalFlow } from '@/src/hooks/useModalFlow';
 import { formatAmountInput, parseAmountInput } from '@/src/lib/amount';
 import { api } from '@/src/lib/api';
-import { fetchCategories } from '@/src/lib/categories';
+import { CATEGORIES_STALE_MS, fetchCategories } from '@/src/lib/categories';
 import { ensureCategoryExists } from '@/src/lib/ensureCategory';
+import { formatBrl, formatEntryDate } from '@/src/lib/format';
 import { cacheKeys } from '@/src/lib/localCache';
 import { YEARS } from '@/src/lib/yearMonth';
 import { confirmDelete, showError, showSuccess } from '@/src/utils/alerts';
@@ -45,10 +46,6 @@ const MONTHS = [
 
 const PAYMENT_METHODS = ['PIX', 'Débito', 'Crédito', 'Dinheiro', 'Boleto', 'Transferência'];
 
-function formatBrl(n: number) {
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n);
-}
-
 export default function MonthsScreen() {
   const theme = useTheme();
   const styles = useStyles();
@@ -66,12 +63,16 @@ export default function MonthsScreen() {
     ready ? cacheKeys.month(selectedYear, selectedMonth) : null,
     fetchMonth
   );
-  const categoriesQuery = useCachedQuery(cacheKeys.categories, fetchCategories);
+  const categoriesQuery = useCachedQuery(cacheKeys.categories, fetchCategories, {
+    staleMs: CATEGORIES_STALE_MS,
+  });
   /* Nunca mostra lançamentos de um mês sob o nome de outro. */
   const monthData = monthQuery.isPrevious ? null : monthQuery.data;
   const entries = monthData?.entries ?? [];
   const installments = monthData?.installments ?? [];
   const entryModal = useModalFlow();
+  const openEntryModal = entryModal.open;
+  const reloadMonth = monthQuery.reload;
   const [editingEntry, setEditingEntry] = useState<MonthEntry | null>(null);
   const [form, setForm] = useState({
     type: 'expense' as 'income' | 'expense',
@@ -107,7 +108,7 @@ export default function MonthsScreen() {
     entryModal.open();
   }
 
-  function openEdit(entry: MonthEntry) {
+  const openEdit = useCallback((entry: MonthEntry) => {
     setEditingEntry(entry);
     setForm({
       type: entry.type,
@@ -118,8 +119,8 @@ export default function MonthsScreen() {
       paymentMethod: entry.paymentMethod || '',
       note: entry.note || '',
     });
-    entryModal.open();
-  }
+    openEntryModal();
+  }, [openEntryModal]);
 
   function saveEntry() {
     void entryModal.submit(async () => {
@@ -129,6 +130,7 @@ export default function MonthsScreen() {
       }
 
       const category = await ensureCategoryExists(api, form.category, form.type, formCategories);
+      if (!formCategories.some((c) => c.name === category)) void categoriesQuery.reload();
 
       const payload = {
         ...form,
@@ -149,18 +151,20 @@ export default function MonthsScreen() {
           month: selectedMonth,
         });
       }
-      void monthQuery.reload();
-      void categoriesQuery.reload();
+      void reloadMonth();
       return 'Salvo';
     });
   }
 
-  function deleteEntry(entry: MonthEntry) {
-    confirmDelete('Excluir lançamento?', entry.description, async () => {
-      await api.months.deleteEntry(entry.id);
-      void monthQuery.reload();
-    });
-  }
+  const deleteEntry = useCallback(
+    (entry: MonthEntry) => {
+      confirmDelete('Excluir lançamento?', entry.description, async () => {
+        await api.months.deleteEntry(entry.id);
+        void reloadMonth();
+      });
+    },
+    [reloadMonth]
+  );
 
   const incomes = entries.filter((e) => e.type === 'income');
   const expenses = entries.filter((e) => e.type === 'expense');
@@ -244,8 +248,8 @@ export default function MonthsScreen() {
                 key={entry.id}
                 entry={entry}
                 tone="income"
-                onEdit={() => openEdit(entry)}
-                onDelete={() => deleteEntry(entry)}
+                onEdit={openEdit}
+                onDelete={deleteEntry}
               />
             ))
           ) : (
@@ -259,8 +263,8 @@ export default function MonthsScreen() {
                 key={entry.id}
                 entry={entry}
                 tone="expense"
-                onEdit={() => openEdit(entry)}
-                onDelete={() => deleteEntry(entry)}
+                onEdit={openEdit}
+                onDelete={deleteEntry}
               />
             ))
           ) : (
@@ -401,7 +405,8 @@ function Row({
   );
 }
 
-function EntryRow({
+/* memo: o formulário vive nesta tela, e cada tecla redesenharia a lista inteira. */
+const EntryRow = memo(function EntryRow({
   entry,
   tone,
   onEdit,
@@ -409,8 +414,8 @@ function EntryRow({
 }: {
   entry: MonthEntry;
   tone: 'income' | 'expense';
-  onEdit: () => void;
-  onDelete: () => void;
+  onEdit: (entry: MonthEntry) => void;
+  onDelete: (entry: MonthEntry) => void;
 }) {
   const theme = useTheme();
   const styles = useStyles();
@@ -422,7 +427,7 @@ function EntryRow({
         <View style={{ flex: 1 }}>
           <Text style={styles.entryName}>{entry.description}</Text>
           <Text style={styles.entryMeta}>
-            {entry.category} · {new Date(entry.date + 'T12:00:00').toLocaleDateString('pt-BR')}
+            {entry.category} · {formatEntryDate(entry.date)}
             {FEATURE_PAYMENTS && entry.paymentMethod ? ` · ${entry.paymentMethod}` : ''}
             {entry.isFixed ? ' · (Fixo)' : ''}
           </Text>
@@ -432,16 +437,16 @@ function EntryRow({
         </Text>
       </View>
       <View style={styles.entryActions}>
-        <Pressable onPress={onEdit}>
+        <Pressable onPress={() => onEdit(entry)}>
           <Text style={styles.linkBtn}>Editar</Text>
         </Pressable>
-        <Pressable onPress={onDelete}>
+        <Pressable onPress={() => onDelete(entry)}>
           <Text style={[styles.linkBtn, { color: theme.accentDanger }]}>Excluir</Text>
         </Pressable>
       </View>
     </View>
   );
-}
+});
 
 const useStyles = createThemedStyles((theme) =>
   StyleSheet.create({

@@ -15,6 +15,7 @@ import { createThemedStyles, useTheme } from '@/src/theme/ThemeContext';
 import { FontFamily } from '@/constants/Typography';
 import { formatAmountInput, parseAmountInput } from '@/src/lib/amount';
 import { api } from '@/src/lib/api';
+import { formatBrl } from '@/src/lib/format';
 import { useModalFlow } from '@/src/hooks/useModalFlow';
 import { confirmDelete } from '@/src/utils/alerts';
 import type { Saving } from '@/src/types';
@@ -32,10 +33,6 @@ const SAVING_TYPES: Record<string, { label: string; color: string }> = {
 type SavingWithHistory = Saving & {
   history?: { amount: number; date: string }[];
 };
-
-function formatBrl(n: number) {
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n);
-}
 
 export default function SavingsScreen() {
   const theme = useTheme();

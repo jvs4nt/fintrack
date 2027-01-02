@@ -8,6 +8,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const PREFIX = 'fintrack-cache:v1:';
 
 const memory = new Map<string, unknown>();
+/** Quando cada chave veio da API nesta execução; o que veio do disco não conta como recente. */
+const fetchedAt = new Map<string, number>();
 let owner: string | null = null;
 
 export function cacheOwner(): string | null {
@@ -18,6 +20,7 @@ export function cacheOwner(): string | null {
 export function bindCache(userId: string): void {
   if (owner === userId) return;
   memory.clear();
+  fetchedAt.clear();
   owner = userId;
 }
 
@@ -47,15 +50,23 @@ export function getCached<T>(key: string): T | null {
   return (memory.get(key) as T | undefined) ?? null;
 }
 
+/** A última resposta da API para `key` tem menos de `maxAgeMs`? */
+export function isFresh(key: string, maxAgeMs: number): boolean {
+  const at = fetchedAt.get(key);
+  return at !== undefined && Date.now() - at < maxAgeMs;
+}
+
 export function setCached<T>(key: string, value: T): void {
   if (!owner) return;
   memory.set(key, value);
+  fetchedAt.set(key, Date.now());
   void AsyncStorage.setItem(`${PREFIX}${owner}:${key}`, JSON.stringify(value)).catch(() => {});
 }
 
 /** Apaga os dados financeiros do aparelho (logout). */
 export async function clearCache(): Promise<void> {
   memory.clear();
+  fetchedAt.clear();
   owner = null;
   try {
     const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(PREFIX));
